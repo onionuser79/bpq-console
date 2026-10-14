@@ -54,7 +54,7 @@ function applyStation(user){
  $$('.services-card .service').forEach((el,i)=>{if(i<3)el.hidden=!station.features[['bbs','chat','winlink'][i]];});
  $$('#home [data-page="bbs"]').forEach(b=>b.disabled=!station.features.bbs);
  $('#wl-sync').disabled=!station.features.winlink;
- $('#bps-chart').closest('article').hidden=!station.features.vara;
+ $('#bps-chart').closest('article').hidden=!station.features.radio;
  $('#vara-cpu-chart').closest('article').hidden=!station.features.vara;
  if(!station.features.bbs){$('#nav-count').hidden=true;$$('.compose-button').forEach(b=>b.disabled=true);}
  if(!station.features[page]&&['bbs','chat','winlink','monitor'].includes(page))navigate('home');

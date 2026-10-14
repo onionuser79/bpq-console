@@ -1,0 +1,17 @@
+# Runtime e credenziali
+node_modules/
+*.log
+.env
+.env.*
+!.env.example
+*.cfg
+*.ini
+*.mes
+DIRMES.SYS
+*.bak
+*.backup
+# File locali
+outputs/
+work/
+.DS_Store
+Thumbs.db

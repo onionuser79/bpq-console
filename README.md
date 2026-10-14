@@ -1,60 +1,77 @@
-# ALNODE Console
+# BPQ Console
 
-Console web locale per BPQ32, con backend Node.js e interfaccia HTML/CSS/JavaScript. Le pagine BPQ non vengono incorporate nell'interfaccia.
+Pannello web per una stazione BPQ32, con dashboard, BBS, Winlink, chat, monitor e telemetria modem. Backend Node.js senza dipendenze esterne; interfaccia HTML/CSS/JavaScript. Il nominativo, gli alias, il locator e le porte sono letti dalla configurazione della stazione.
 
-## Avvio
+## Requisiti
 
-Richiede Windows, Node.js 20 o successivo e BPQ32 attivo sullo stesso computer.
+- Windows con PowerShell e Node.js 20 o successivo disponibile nel PATH.
+- BPQ32 installato e già in esecuzione, con HTTPPORT configurata nel driver Telnet.
+- Almeno un USER Telnet con ruolo sysop. Le credenziali rimangono in BPQ32.cfg.
+- BPQMail per la BBS e Winlink; BPQChat e TCPPORT per la chat; FBBPORT per il monitor. Questi servizi sono opzionali.
+
+## Installazione
+
+Scaricare o clonare il repository, aprire PowerShell nella cartella del progetto e avviare BPQ. Verificare prima il rilevamento senza modificare nulla:
 
 ```powershell
-node server.mjs
+.\Install.ps1 -CheckOnly
 ```
 
-Aprire http://127.0.0.1:8090 oppure http://IP-DEL-PC:8090 sulla rete locale. La porta del pannello può essere impostata con la variabile BPQ_CONSOLE_PORT.
+L'installer cerca BPQ32.cfg in %APPDATA%\BPQ32 e nelle cartelle dei processi BPQ attivi. Verifica che l'interfaccia HTTP BPQ risponda e mostra porte, applicazioni e profili forwarding rilevati. Se BPQ non risponde, interrompe l'installazione senza creare la configurazione.
 
-Il progetto è configurato per la stazione IU2EUG: legge BPQ32.cfg e i dati BPQ da %APPDATA%/BPQ32. L'accesso usa le credenziali Telnet dell'account sysop IU2EUG, lette sul server. Password e configurazioni della stazione non sono incluse nel repository.
+Installazione e avvio del pannello:
 
-Connessioni locali richieste:
+```powershell
+.\Install.ps1
+```
 
-| Servizio | Porta |
-| --- | --- |
-| Interfaccia HTTP BPQ | 8080 |
-| Telnet BPQ / chat | 8100 |
-| BPQTermTCP / monitor FBB | 8101 |
-| Pannello web | 8090 |
-| Syslog VARA, UDP loopback | 18514 |
+Aprire http://127.0.0.1:8090 e accedere con l'utente Telnet sysop selezionato. Il primo sysop è scelto automaticamente; usare -SysopUser quando ce ne sono diversi. Non servono npm install o una compilazione.
 
-Start-Console.ps1 avvia il pannello in background evitando una seconda istanza sulla porta 8090. Gli script Start-Console.ps1 e Enable-LAN.ps1 contengono il percorso Node di questo PC: adattarlo per altre installazioni. Enable-LAN.ps1 richiede privilegi amministrativi e apre la porta 8090 per la rete 192.168.1.0/24. La task Windows ALNODE-WebConsole presente su questo PC non viene creata automaticamente dal repository.
+Per percorsi o porte diversi e per selezionare il modem e il profilo BBS:
 
-## Funzioni
+```powershell
+.\Install.ps1 -BpqRoot 'D:\BPQ' -Port 8090 -HttpPort 8080 -RadioPort 3 -SysopUser 'sysop' -ForwardPeer 'N1TEST'
+```
 
-- Dashboard scura con stato radio, CAT e VARA, chiamante/chiamato, CPU del PC e di VARA, SNR, grafici e modalità schermo intero.
-- BBS e Winlink con elenco sopra e lettura sotto, scorrimento indipendente, ricerca, filtri, composizione, risposta e cancellazione.
-- Date e ore convertite nella timezone del browser, indicata come offset UTC. Quando BPQ omette l'anno, viene ricostruito usando i riferimenti temporali del messaggio.
-- Aggiornamento manuale Winlink tramite il profilo RMS via Internet e avvio del forwarding configurato verso IW2OHX.
-- Chat Telnet nativa con utenti, stanze, collegamenti, messaggi pubblici e privati, scorrimento automatico e indicatore di nuovi messaggi.
-- Monitor BPQTermTCP con traffico RX/TX, porte, frame di controllo e NODES, ricerca, pausa e download TXT.
-- Notifiche per nuovi bollettini e posta, con suono disattivabile. Operano mentre il pannello è aperto; il suono richiede un gesto nel browser.
-- Allegati B2: download e anteprime immagini, PDF tramite PDF.js locale e testo. HTML e SVG sono mostrati come testo. Messaggi 7plus scaricabili, senza ricostruzione automatica delle parti.
+-RadioPort seleziona una porta modem rilevata; in assenza dell'opzione viene scelta la prima. -ForwardPeer deve corrispondere a un profilo esistente nella BBS. Senza un profilo selezionato il pulsante di forwarding manuale è disabilitato. L'installer non crea profili radio o modifica la configurazione BPQ.
 
-Il KPI bitrate legge i comandi BITRATE del syslog nativo VARA, con direzione TX/RX, senza una seconda connessione TCP al modem. Configurare VARA con Syslog abilitato, host 127.0.0.1, porta UDP 18514 e CommandsLog attivo. Il ricevitore locale è verificato; il valore BITRATE effettivo deve ancora essere verificato durante una sessione radio. A riposo mostra zero; durante una sessione senza dato mostra velocità non disponibile. SNR viene da BPQ e non è una misura continua.
+Opzioni aggiuntive:
 
-## Dati e sicurezza
+```powershell
+# Avvio automatico al login Windows
+.\Install.ps1 -AutoStart
 
-Il pannello è amministrativo e destinato al PC e alla LAN fidata. Non esporre direttamente la porta HTTP su Internet. Include sessioni HttpOnly/SameSite, controlli Origin/CSRF e host limitati a loopback e indirizzi LAN privati. Dopo il riavvio del server occorre accedere di nuovo.
+# Accesso dalla sottorete locale, su profilo rete Privato
+# Eseguire PowerShell come amministratore per la regola firewall
+.\Install.ps1 -EnableLAN
+```
 
-Lettura e scrittura dei messaggi passano dall'interfaccia BPQ. I file .mes vengono letti per gli allegati; DIRMES.SYS e i file dei messaggi non sono modificati direttamente. Elimina marca il messaggio K nella BBS locale: non richiama email già consegnate al CMS. Inviate indica inoltro al CMS, non lettura del destinatario.
+-AutoStart registra la task BPQ-WebConsole. -EnableLAN apre soltanto la porta del pannello alla sottorete locale. Per usare entrambe le opzioni: .\Install.ps1 -AutoStart -EnableLAN. Se PowerShell blocca gli script scaricati, sbloccare i file dopo averne verificato il contenuto, secondo le policy del proprio PC.
 
-La chat usa una sessione condivisa IU2EUG; conserva fino a 300 eventi in memoria. Il monitor conserva fino a 1000 frame in memoria e viene avviato dal suo pulsante. Entrambi si disconnettono dopo due minuti senza polling. Telemetria e payload syslog non sono archiviati dal pannello.
+La configurazione generata console.config.json contiene percorsi, porte e selezioni, senza password, ed è esclusa da Git. Il percorso Node rilevato viene salvato per l'avvio automatico. È possibile modificare il file e riavviare il solo pannello. BPQ_ROOT e BPQ_CONSOLE_PORT permettono di sovrascrivere cartella dati e porta HTTP del pannello.
 
-I log di runtime, le credenziali, le configurazioni BPQ/VARA e i messaggi della BBS sono esclusi da Git. Il progetto non contiene BPQ32 o VARA e richiede la configurazione della stazione già operativa.
+## Modem e servizi opzionali
 
-## Verifica
+Il progetto non richiede VARA. Con PACTOR o altri driver BPQ mostra la porta selezionata e i dati disponibili nell'interfaccia BPQ. Le informazioni non esposte dal driver restano non disponibili: non vengono simulate. Non vengono inviati comandi CAT specifici per una radio.
+
+I grafici bitrate nativo e CPU VARA sono abilitati soltanto quando la porta selezionata usa il driver VARA. Per il bitrate, configurare il syslog VARA verso 127.0.0.1 UDP 18514, con CommandsLog attivo; varaSyslogPort nel file locale permette di cambiarne la porta. Non viene aperta una seconda connessione TCP al modem. Per un VARA remoto la CPU locale non è disponibile. Il bitrate deve essere emesso dalla versione VARA utilizzata.
+
+BBS, chat, monitor e Winlink vengono abilitati in base alle applicazioni e alle porte BPQ rilevate. Le API dei servizi assenti sono disabilitate. Winlink richiede CMS=1 e una BBS configurata; Aggiorna mail avvia il profilo RMS via Internet. cmsPeer consente di specificare un nome diverso nel file locale. Non viene installato o configurato automaticamente un gateway Winlink.
+
+## Funzioni e dati
+
+Dashboard scura, schermo intero, stato modem, chiamante/chiamato quando esposti, CPU di sistema, rotte NET/ROM e attività forwarding. BBS e Winlink hanno elenco sopra e lettura sotto, ricerca, composizione, risposta, cancellazione e allegati B2. Anteprime immagini, PDF e testo; HTML/SVG mostrati come testo. Messaggi 7plus scaricabili senza ricostruzione automatica.
+
+Chat nativa con sessione condivisa dell'account sysop selezionato, utenti, stanze, collegamenti e messaggi privati; fino a 300 eventi in memoria. Monitor BPQTermTCP con filtri e download TXT; fino a 1000 frame in memoria. Disconnessione dopo due minuti senza polling.
+
+Date e ore nella timezone del browser. Notifiche per nuovi bollettini e posta mentre il sito è aperto; il suono richiede un gesto nel browser. Lettura e scrittura tramite BPQ, senza modifiche dirette a DIRMES.SYS o ai file .mes. Elimina marca il messaggio K localmente e non richiama email già consegnate al CMS.
+
+## Sicurezza e verifica
+
+Pannello amministrativo per PC e LAN fidata, in HTTP. Non esporre direttamente su Internet. Sessioni HttpOnly/SameSite, controlli Origin/CSRF e host limitati a loopback e indirizzi LAN privati. I log, la configurazione locale e i dati BBS sono esclusi dal repository. PDF.js e font/CMap mantengono le licenze in public/vendor/pdfjs.
 
 ```powershell
 node --test test.mjs
 ```
 
-I test coprono parsing BPQ, allegati binari, classificazione della posta Winlink, stato CMS, notifiche, chat, monitor, bitrate VARA e timestamp.
-
-PDF.js e le risorse font/CMap incluse mantengono le proprie licenze in public/vendor/pdfjs.
+Per riavviare, arrestare soltanto il processo Node di questo pannello ed eseguire Start-Console.ps1. Per rimuovere l'avvio automatico, eliminare la task BPQ-WebConsole. BPQ e il modem continuano a funzionare indipendentemente dal pannello.

@@ -58,5 +58,5 @@ if(location.hash==='#chat')navigate('chat');
 
 window.addEventListener('DOMContentLoaded',()=>{for(const target of ['#bbs .mail-list-heading','#winlink .mail-list-heading']){const heading=$(target);if(heading){const tag=document.createElement('small');tag.className='mail-timezone';tag.textContent='Timezone: '+mailTimezone();heading.append(tag);}}});
 
-function restoreMailPage(){const target=location.hash.slice(1);if(['home','bbs','winlink','chat','network','monitor'].includes(target)&&page!==target&&document.getElementById(target))navigate(target);}
+function restoreMailPage(){const target=location.hash.slice(1);if(['home','bbs','winlink','chat','network','monitor','journal','map'].includes(target)&&page!==target&&document.getElementById(target))navigate(target);}
 window.addEventListener('DOMContentLoaded',restoreMailPage);window.addEventListener('hashchange',restoreMailPage);

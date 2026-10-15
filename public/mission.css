@@ -31,3 +31,29 @@
  #home .bottom-grid .full{padding:8px;width:calc(100% - 36px);margin:7px 18px 10px;flex-shrink:0}
  #home .page-footer{font-size:8px;align-items:center}
 }
+
+/* Compact connection header; reserve the modem card for telemetry. */
+#home .overview-grid{grid-template-columns:minmax(0,1.9fr) minmax(280px,1fr)}
+#home .modem-session{padding:9px 18px;display:grid;grid-template-columns:125px minmax(0,1fr);column-gap:16px;align-items:center}
+#home .session-label{font-size:8px;line-height:1.5;letter-spacing:1.4px}
+#home .callsign-pair{margin:0;gap:14px}
+#home .callsign-pair>div{gap:3px}
+#home .callsign-pair b{font-size:21px;line-height:1.25}
+#home .callsign-pair small{font-size:7px;letter-spacing:1px}
+#home .callsign-pair>span{font-size:18px}
+#home #session-detail{grid-column:2;margin-top:3px;font-size:9px}
+#home .telemetry-chart{height:112px;margin-top:8px}
+#home .telemetry-grid header>span{font-size:10px;letter-spacing:.7px}
+#home .telemetry-grid header b{font-size:19px}
+#home .telemetry-grid article footer{font-size:9px}
+@media(min-width:1200px) and (min-height:820px){
+ #home .telemetry-chart{height:auto;flex:1;min-height:45px}
+ #home .telemetry-grid article{padding:11px 17px 0}
+}
+@media(max-width:1150px){#home .overview-grid{grid-template-columns:1fr}}
+@media(max-width:600px){
+ #home .modem-session{grid-template-columns:1fr;padding:10px 14px;gap:7px}
+ #home .session-label{font-size:8px}#home #session-detail{grid-column:1}
+ #home .callsign-pair b{font-size:19px}#home .telemetry-chart{height:100px}
+ #home .telemetry-grid header>span{font-size:8px}#home .telemetry-grid header b{font-size:16px}
+}

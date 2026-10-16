@@ -108,3 +108,17 @@ La pagina Forwarding legge i profili BBS nativi, le code aggiornate tramite BPQ,
 Ogni partner con script dispone di Sincronizza ora, anche se il timer automatico è disabilitato. Le richieste sono autenticate, protette da CSRF, limitate ai partner configurati e serializzate per evitare conflitti nella sessione amministrativa BPQ; sono bloccate durante una sessione rilevata, con modem impegnato o per 30 secondi dopo una richiesta. La conferma iniziale indica una richiesta a BPQ, mentre l’esito viene aggiornato dai log. Le regole restano modificabili in BPQ. I riquadri Arrivati nella BBS e Attività forwarding sono stati rimossi dalla home.
 
 Verifica: `node --test test.mjs forwarding.test.mjs`.
+
+## Winlink via radio
+
+In Winlink, **Sync Internet** conserva lo scambio CMS esistente. **Sync Radio** apre il selettore dei gateway ufficiali PUBLIC: ricerca per nominativo, locator o località, filtro banda e orario, ordinamento per distanza, nominativo o frequenza. L’elenco viene scaricato dal [CSV pubblico Winlink](https://cms.winlink.org:444/GatewayChannels.aspx), senza chiave API, con cache di 15 minuti e aggiornamento manuale. La distanza deriva dai locator e non è una previsione di propagazione; VOACAP non è richiesto.
+
+I canali sono filtrati per il modem HF rilevato (VARA, Pactor o ARDOP). Le frequenze mostrate sono dial USB, calcolate dalla frequenza centrale pubblicata meno 1500 Hz. Prima dell’uso verificare questo offset nella configurazione del modem. Gli orari dichiarati sono UTC; il timestamp del report usa il fuso del browser. Un report recente non garantisce che il gateway sia raggiungibile o il canale libero.
+
+Per abilitare il pulsante di connessione, il controllo CAT deve già funzionare tramite il comando BPQ RADIO. Aggiungere nel file locale console.config.json `"winlinkRadio": {"catControl": true}` e riavviare il pannello. In assenza di CAT abilitato l’elenco resta consultabile. La selezione non trasmette: **Connetti e sincronizza** avvia esplicitamente la chiamata. Sono accettati solo canali dell’elenco aggiornato, in orario e con report entro sei ore; le richieste sono autenticate e protette da CSRF.
+
+Il profilo cmsPeer (RMS per impostazione predefinita) deve avere script Internet RMS oppure C porta CMS. Prima della chiamata viene salvato un backup di BPQMail.cfg in BPQMailChat/Backup-winlink-radio-*. Il pannello sostituisce temporaneamente lo script con ATTACH / RADIO / CONNECT, disabilita il timer del profilo e usa B2 compresso. Al termine, con gli stream BBS inattivi, ripristina i campi originali e riabilita il sync Internet. Modem e BBS impegnati bloccano l’avvio; non viene forzato il canale occupato.
+
+Lo stato di recupero è nel file locale winlink-radio.session.json, escluso da Git. Dopo un riavvio il pannello riprende il ripristino; una modifica manuale concorrente del profilo sospende il ripristino automatico e richiede verifica tramite il pulsante dedicato. Lasciare il pannello in esecuzione durante lo scambio. Lo stato iniziale conferma la richiesta a BPQ; l’esito e i conteggi provengono dai log, senza presumere la consegna della posta.
+
+Verifica: `node --test test.mjs forwarding.test.mjs winlink-radio.test.mjs`.

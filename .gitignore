@@ -20,3 +20,8 @@ console.config.json
 
 station-locations.json
 station-locations.json.tmp
+
+winlink-gateways.cache.json*
+winlink-radio.session.json*
+propagation.config.json*
+voacap-cache/

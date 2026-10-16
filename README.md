@@ -60,7 +60,7 @@ BBS, chat, monitor e Winlink vengono abilitati in base alle applicazioni e alle 
 
 ## Funzioni e dati
 
-Dashboard scura, schermo intero, stato modem, chiamante/chiamato quando esposti, CPU di sistema, rotte NET/ROM e attività forwarding. BBS e Winlink hanno elenco sopra e lettura sotto, ricerca, composizione, risposta, cancellazione e allegati B2. Anteprime immagini, PDF e testo; HTML/SVG mostrati come testo. Messaggi 7plus scaricabili senza ricostruzione automatica.
+Dashboard scura, schermo intero, stato modem, chiamante/chiamato quando esposti, CPU di sistema, rotte NET/ROM e attività forwarding. BBS e Winlink hanno elenco sopra e lettura sotto, ricerca, composizione, risposta, cancellazione e allegati B2. Anteprime immagini, PDF e testo; HTML/SVG mostrati come testo. I messaggi 7plus multipart vengono ricostruiti automaticamente quando tutte le parti sono disponibili e i controlli CRC sono validi.
 
 Chat nativa con sessione condivisa dell'account sysop selezionato, utenti, stanze, collegamenti e messaggi privati; fino a 300 eventi in memoria. Monitor BPQTermTCP con filtri e download TXT; fino a 1000 frame in memoria. Disconnessione dopo due minuti senza polling.
 
@@ -90,3 +90,11 @@ Punti e tracce sono cliccabili, con nominativo, ultimo collegamento nel periodo,
 Il diario espone eventi strutturati, non i log grezzi: password, challenge CMS, contenuto delle email e conversazioni chat non sono restituiti dall'API.
 
 Il tipo di collegamento viene ricostruito anche dai comandi CONNECT con porta numerata e dagli accessi accettati nei log Telnet (orari locali Windows, convertiti in UTC). La correlazione usa nominativo e orario entro 20 secondi ed è indicata nei dettagli. Gli accessi locali sono distinti come Locale / Telnet. Se i log storici non archiviano il mezzo di ingresso, il diario mostra Nodo BPQ oppure Gateway Winlink e spiega il limite nei dettagli; non presume un collegamento radio o Internet. Sulla mappa tali mezzi sono distinti dal colore delle tracce radio e di rete.
+
+## Immagini multipart 7plus
+
+Il lettore individua i blocchi 7plus nei file .mes originali, preservando i byte a 8 bit, e raggruppa le parti per mittente, nome, dimensione, numero di parti, dimensione del blocco e timestamp 7plus. Non usa soltanto il titolo del bollettino: file diversi con lo stesso nome non vengono uniti automaticamente. La decodifica JavaScript verifica CRC primario, CRC secondario, sequenza delle righe, intestazioni e chiusure. Il riferimento di interoperabilità è il formato 7PLUS di Axel Bauda DG1BBQ ([sorgenti originali 2.25](https://ponce.cc/slackware/sources/repo/7pl225sr.zip)); non viene eseguito o distribuito un decoder esterno.
+
+Aprendo una qualsiasi parte completa, il file ricostruito appare fra gli allegati, con anteprima e download; le immagini vengono mostrate direttamente nel lettore e il testo codificato resta espandibile. Sono elencati i messaggi che compongono il gruppo. Parti mancanti o danneggiate bloccano il download del risultato e vengono indicate. Copie valide della stessa parte possono completare righe mancanti; righe discordanti non vengono accettate. Non è implementata la riparazione tramite file COR/ERR.
+
+Sono considerate soltanto le parti attualmente visibili nella BBS. Nessun messaggio viene modificato, scritto o cancellato; i risultati sono conservati in memoria (cache fino a 64 MB). Limite file ricostruito 32 MB, fino a 255 parti, scansione di messaggi fino a 2 MB ciascuno. Il download usa gli stessi controlli di sessione e autorizzazione degli altri allegati.

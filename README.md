@@ -138,6 +138,12 @@ Before changing that profile, the panel backs up `BPQMail.cfg` under `BPQMailCha
 
 ## Forwarding, chat and terminal
 
+The Winlink radio directory also downloads **PUBLIC Packet** channels when a UZ7HO/KISS/AX.25 port is present. Band filters include VHF (2 m), UHF (70 cm), both, and all bands. Packet channels use the published FM frequency exactly; the 1500 Hz USB offset applies only to HF channels. The channel details show the selected local port. Unsupported packet speeds stay visible with an explanation and cannot be selected; local support defaults to 1200 baud.
+
+Optional `winlinkRadio.packetPort` selects a specific local packet port and `winlinkRadio.packetBaud` declares its configured speed. These settings do not reprogram a TNC: its modem, audio and PTT must already be set up. The current packet client limits selection to 144–146 MHz and 430–440 MHz. Shared-radio installations may configure `winlinkRadio.packetController` with the same request/status file handshake described below. Their controller must acknowledge the requested frequency and keep the modem active while attached/connected. Internet forwarding is temporarily suspended and restored with the same recovery mechanism as HF radio sync. Directory downloads use Internet; the selected mail exchange uses radio.
+
+To publish a local packet gateway, configure BPQ's native `WL2KREPORT` on the packet port (before its `CONFIG` block), using mode `PKT1200`, the exact FM frequency in Hz, the RMS application's callsign, locator and actual UTC hours. BPQ must expose its RMS application on that port. The panel does not publish gateways itself. Reload BPQ after editing and verify the public directory after its next report; saving a line alone does not confirm publication. See the [official BPQ reporting documentation](https://www.cantab.net/users/john.wiseman/Documents/WL2KReporting.html).
+
 **Forwarding** shows configured partners in a compact table. Click a row (or Enter/Space) to expand routing rules, scripts, schedules, queue counts and recent exchanges. Only one row opens at a time; focus survives refresh. Sync buttons are authenticated, serialised and protected against duplicate requests, active sessions and modem use. The next attempt is a log-based estimate; BPQ owns the real timer. Sensitive script commands are masked. Rules remain editable in BPQ.
 
 Optional `manualForwardingRoutes` in local `console.config.json` adds alternate radio paths to an existing BBS partner, without duplicating its queue or creating an automatic schedule:

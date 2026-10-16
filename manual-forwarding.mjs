@@ -1,9 +1,8 @@
 import {readFile,writeFile,rename,mkdir,copyFile} from 'node:fs/promises';
 import path from 'node:path';
-import {randomUUID} from 'node:crypto';
+import {reservePacketSlot,releasePacketSlot} from './radio-slot.mjs';
 import {WinlinkRadio,rawProfile,activeMailStreams} from './winlink-radio.mjs';
 import {safeScript} from './forwarding.mjs';
-const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 export function manualRoutes(config){
  const ids=new Set();return (config.manualForwardingRoutes||[]).map(route=>{
   if(!/^[A-Z0-9-]{1,32}$/.test(route.id)||route.id===route.peer||ids.has(route.id)||! /^[A-Z0-9]{1,6}$/.test(route.peer)||! /^[A-Z0-9]{3,7}(?:-\d{1,2})?$/.test(route.connectCall)||!Number.isFinite(route.frequencyMHz)||route.frequencyMHz<1||route.frequencyMHz>500||! /^(USB|LSB|FM|DATA-FM)$/.test(route.mode)||!config.ports.some(p=>p.id===route.port&&!/TELNET|AXIP/i.test(p.driver)))throw Error('Percorso manuale di forwarding non valido');
@@ -16,15 +15,8 @@ export class ManualForwarding extends WinlinkRadio{
  snapshot(){const state=super.snapshot();if(state?.error)state.error=state.error.replaceAll('profilo RMS','profilo del partner');return state;}
  async restore(){const state=await super.restore();await this.release();return state;}
  profiles(native){return this.routes.flatMap(route=>{const p=native.find(p=>p.call===route.peer);if(!p)return [];const j=this.job?.channel?.id===route.id?this.job:null;const history=j?p.history.filter(s=>Date.parse(s.startedAt)>=Date.parse(j.startedAt)-1500&&(!j.endedAt||Date.parse(s.startedAt)<=Date.parse(j.endedAt))):[];return [{...p,call:route.id,label:route.label,peer:route.peer,manualOnly:true,enabled:false,interval:0,immediate:false,reverseInterval:0,times:[],configured:true,port:route.port,driver:this.config.ports.find(p=>p.id===route.port)?.driver||'',transport:'Radio',frequency:[String(route.frequencyMHz),route.mode],script:safeScript(route.script),history,last:history[0]||null,active:Boolean(j?.restoring),preparing:j?.state==='preparing',requestedAt:j?.startedAt||null,nextEstimated:null}];});}
- async prepare(route){
-  if(!route.controller)return;
-  const request={id:randomUUID(),frequencyMHz:route.frequencyMHz,expiresAt:Date.now()+90000};this.job.controller={...route.controller,id:request.id};await this.persist();
-  await writeFile(route.controller.requestFile+'.tmp',JSON.stringify(request));await rename(route.controller.requestFile+'.tmp',route.controller.requestFile);
-  const deadline=Date.now()+65000;
-  while(Date.now()<deadline){try{const state=JSON.parse(await readFile(route.controller.statusFile,'utf8'));if(state.manualRequestId===request.id&&state.phase==='vhf'&&Math.abs(Number(state.frequency)-route.frequencyMHz)<0.0001&&Date.now()-Date.parse(state.at)<5000){const html=await this.fwd.bpq('/Node/Port?'+route.port);if(/Connected to TNC/.test(html)&&/1200bd/.test(html))return;}}catch{}await sleep(300);}
-  throw Error('Modem VHF non pronto: nessuna chiamata avviata');
- }
- async release(){const c=this.job?.controller;if(!c||c.released)return;try{const request=JSON.parse(await readFile(c.requestFile,'utf8'));if(request.id===c.id&&request.expiresAt){request.expiresAt=0;await writeFile(c.requestFile,JSON.stringify(request));}c.released=true;}catch{} }
+ async prepare(route){await reservePacketSlot(this,route.controller,route.frequencyMHz,route.port);}
+ async release(){await releasePacketSlot(this);}
  async startRoute(id){await this.init;return this.fwd.exclusive(async()=>{
   const route=this.routes.find(r=>r.id===id);if(!route)throw Error('Percorso manuale non configurato');
   if(this.job?.restoring||this.fwd.lockedPeers.has(route.peer))throw Error('Un inoltro per questo partner è già in corso');

@@ -1,7 +1,8 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
-import {csvRows,parseChannels,channelOpen,modemFamily,GatewayDirectory} from './winlink-gateways.mjs';
+import {csvRows,parseChannels,channelOpen,modemFamily,GatewayDirectory,channelSupport,directoryModes} from './winlink-gateways.mjs';
 import {rawProfile,profilePayload,radioProfile,activeMailStreams,WinlinkRadio} from './winlink-radio.mjs';
 import {Forwarding} from './forwarding.mjs';
+import {reservePacketSlot,releasePacketSlot} from './radio-slot.mjs';
 import {mkdtemp,mkdir,readFile,writeFile,rm} from 'node:fs/promises';import path from 'node:path';import os from 'node:os';
 const csv='Timestamp,Callsign,BaseCallsign,GridSquare,Frequency,Mode,Hours,Sysop,QTH\r\n10/16/2026 3:29:00 PM,N0TEST,N0TEST,JN45NN,"14,123.500 KHz",VARA,00-23,Test,"A town, Italy"\r\n';
 const original={TOCalls:'',ATCalls:'',FWDTimes:'',ConnectScript:'RMS',HRoutes:'',HRoutesP:'',BBSHA:'',Enabled:'1',FwdInterval:'3600',RequestReverse:'1',RevFWDInterval:'3600',FWDNewImmediately:'0',AllowBlocked:'1',MaxFBBBlock:'10000',FWDPersonalsOnly:'0',AllowCompressed:'1',UseB1Protocol:'0',UseB2Protocol:'1',SendCTRLZ:'0',ConTimeout:'180'};
@@ -9,6 +10,24 @@ const channel={id:'fixture',call:'N0TEST',grid:'JN45NN',dialHz:14122000,centerHz
 const configText=f=>'BBSForwarding : {\n RMS : {\n'+Object.entries(f).map(([k,v])=>` ${k} = "${v}";`).join('\n')+'\n }\n}\n';
 test('public Winlink CSV preserves quoted fields and converts center to dial exactly',()=>{assert.deepEqual(csvRows('a,b\n"x,y","a""b"\n'),[['a','b'],['x,y','a"b']]);const [c]=parseChannels(csv,'VARA');assert.equal(c.dialHz,14122000);assert.equal(c.centerHz,14123500);assert.equal(c.qth,'A town, Italy');assert.equal(c.postedAt,'2026-10-16T15:29:00.000Z');assert.equal(c.id.length,24);assert.equal(parseChannels(csv.replace('N0TEST,N0TEST','BAD|CALL,N0TEST'),'VARA').length,0);assert.throws(()=>parseChannels('invalid','VARA'));assert.throws(()=>csvRows('"unfinished'));});
 test('gateway opening hours use UTC including midnight and unknown hours stay unknown',()=>{assert.equal(channelOpen('22-04',new Date('2026-10-16T23:30:00Z')),true);assert.equal(channelOpen('22-04',new Date('2026-10-16T12:30:00Z')),false);assert.equal(channelOpen('unknown'),null);assert.equal(modemFamily('SCSPACTOR'),'Pactor');assert.equal(modemFamily('VARA'),'VARA');assert.equal(modemFamily('KISS'),null);});
+
+test('packet VHF/UHF uses exact FM frequency and rejects incompatible baud or bands',()=>{
+ const packet=csv.replace('"14,123.500 KHz",VARA','145.8250 MHz,Packet 1200').replace('00-23','24');const [c]=parseChannels(packet,'Packet');assert.equal(c.centerHz,145825000);assert.equal(c.dialHz,c.centerHz);assert.equal(c.radioMode,'DATA-FM');assert.equal(c.baud,1200);assert.equal(channelOpen('24'),true);
+ const config={radio:{id:1,driver:'VARA'},ports:[{id:1,driver:'VARA'},{id:3,driver:'UZ7HO'}]};assert.deepEqual(directoryModes(config),['VARA','Packet']);assert.equal(channelSupport(config,c).port,3);assert.equal(channelSupport(config,{...c,baud:9600}).supported,false);assert.equal(channelSupport(config,{...c,dialHz:433725000}).supported,true);assert.equal(channelSupport(config,{...c,dialHz:148000000}).supported,false);
+ const profile=radioProfile(original,c,3);assert.equal(profile.ConnectScript,'ATTACH 3|RADIO 145.825000 DATA-FM|PAUSE 2|C N0TEST');assert.equal(profile.Enabled,'0');assert.equal(profile.UseB2Protocol,'1');assert.equal(parseChannels(packet.replace('145.8250','433.7250'),'Packet')[0].dialHz,433725000);assert.equal(parseChannels(packet,'VARA').length,0);
+});
+
+test('directory merges independent HF and Packet downloads and marks incompatible channels',async()=>{
+ const dir=await mkdtemp(path.join(os.tmpdir(),'wl-modes-')),requested=[];const config={sysop:{call:'N9LOCAL'},locator:'JN45NN',radio:{id:1,driver:'VARA'},ports:[{id:1,driver:'VARA'},{id:3,driver:'UZ7HO'}]};
+ const fake=async(url,opts)=>({ok:true,text:async()=>{if(opts?.method!=='POST')return '<input type="hidden" name="__VIEWSTATE" value="fixture">';const mode=opts.body.get('rblModes');requested.push(mode);return mode==='Packet'?csv.replace('"14,123.500 KHz",VARA','433.7250 MHz,Packet 9600'):csv;}});
+ try{const d=new GatewayDirectory(config,dir,fake);const result=await d.snapshot();assert.deepEqual(requested,['VARA','Packet']);assert.equal(result.channels.length,2);assert.equal(result.channels.find(c=>c.family==='Packet').supported,false);assert.equal(result.channels.find(c=>c.family==='VARA').supported,true);assert.equal(result.mode,'VARA + Packet');}finally{await rm(dir,{recursive:true,force:true});}
+});
+
+test('packet controller reservation verifies acknowledgement and releases its own request',async()=>{
+ const dir=await mkdtemp(path.join(os.tmpdir(),'wl-slot-'));const controller={requestFile:path.join(dir,'request.json'),statusFile:path.join(dir,'status.json')};const urls=[];
+ const client={job:{},persist:async()=>writeFile(controller.statusFile,JSON.stringify({manualRequestId:client.job.controller.id,phase:'vhf',frequency:'433.750',at:new Date().toISOString()})),fwd:{bpq:async url=>{urls.push(url);return 'Connected to TNC AFSK AX.25 1200bd';}}};
+ try{await reservePacketSlot(client,controller,433.750,3);assert.deepEqual(urls,['/Node/Port?3']);const request=JSON.parse(await readFile(controller.requestFile));assert.equal(request.frequencyMHz,433.750);assert.ok(request.expiresAt>Date.now());await releasePacketSlot(client);assert.equal(JSON.parse(await readFile(controller.requestFile)).expiresAt,0);}finally{await rm(dir,{recursive:true,force:true});}
+});
 test('temporary RMS profile preserves routing, disables timers and never overrides busy channel',()=>{const p=radioProfile(original,channel,3);assert.equal(p.Enabled,'0');assert.equal(p.ConnectScript,'ATTACH 3|RADIO 14.122000 USB|PAUSE 2|C N0TEST');assert.ok(!p.ConnectScript.includes('OVERRIDEBUSY'));assert.equal(p.UseB2Protocol,'1');assert.equal(p.HRoutes,original.HRoutes);assert.equal(p.TOCalls,original.TOCalls);assert.deepEqual(rawProfile(configText(original),'RMS'),original);assert.equal(profilePayload(original).split('|').length,21);assert.throws(()=>radioProfile(original,{...channel,call:'N0TEST|C EVIL'},3));assert.throws(()=>radioProfile(original,{...channel,dialHz:0},3));assert.deepEqual(activeMailStreams('<option value=1>Idle&nbsp; </option>'),[]);assert.equal(activeMailStreams('<option value=1>RMS N0TEST Connected</option>').length,1);assert.throws(()=>activeMailStreams('signin page'));});
 test('public directory download uses viewstate and PUBLIC mode, caches, and rejects stale selection',async()=>{
  const dir=await mkdtemp(path.join(os.tmpdir(),'wl-directory-'));const calls=[];const now=new Date();const stamp=`${now.getUTCMonth()+1}/${now.getUTCDate()}/${now.getUTCFullYear()} ${now.getUTCHours()%12||12}:${String(now.getUTCMinutes()).padStart(2,'0')}:00 ${now.getUTCHours()<12?'AM':'PM'}`;const liveCsv=csv.replace('10/16/2026 3:29:00 PM',stamp);

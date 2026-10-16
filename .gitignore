@@ -24,5 +24,6 @@ station-locations.json.tmp
 
 winlink-gateways.cache.json*
 winlink-radio.session.json*
+manual-forwarding.session.json*
 propagation.config.json*
 voacap-cache/

@@ -12,7 +12,7 @@ export function radioProfile(original,channel,port){
  return {...original,ConnectScript:`ATTACH ${port}|RADIO ${(channel.dialHz/1e6).toFixed(6)} USB|PAUSE 2|C ${channel.call}`,Enabled:'0',FWDNewImmediately:'0',UseB1Protocol:'0',UseB2Protocol:'1',AllowBlocked:'1',AllowCompressed:'1',FWDPersonalsOnly:'1'};
 }
 export class WinlinkRadio{
- constructor(config,dir,forwarding,directory){this.config=config;this.fwd=forwarding;this.directory=directory;this.file=path.join(dir,'winlink-radio.session.json');this.job=null;this.busy=false;this.recovered=false;this.init=this.recover();this.timer=setInterval(()=>this.tick().catch(()=>{}),4000);this.timer.unref();}
+ constructor(config,dir,forwarding,directory,options={}){this.config=config;this.fwd=forwarding;this.directory=directory;this.file=path.join(dir,options.stateFile||'winlink-radio.session.json');this.job=null;this.busy=false;this.recovered=false;this.init=this.recover();this.timer=setInterval(()=>this.tick().catch(()=>{}),4000);this.timer.unref();}
  async persist(){await writeFile(this.file+'.tmp',JSON.stringify(this.job));await rename(this.file+'.tmp',this.file);}
  async recover(){try{this.job=JSON.parse(await readFile(this.file,'utf8'));if(this.job?.restoring){this.fwd.lockedPeers.set(this.job.peer,'Sessione Winlink radio da ripristinare');this.recovered=true;}}catch{} }
  snapshot(){const j=this.job;return j?{channel:j.channel,startedAt:j.startedAt,endedAt:j.endedAt||null,state:j.state,error:j.error||null,restoring:j.restoring,sent:j.sent??null,received:j.received??null}:null;}

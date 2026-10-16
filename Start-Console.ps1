@@ -14,8 +14,10 @@ $owned=@(Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object 
 $target=Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue
 if($target -and @($owned.ProcessId) -notcontains $target[0].OwningProcess){throw "Porta $port occupata da un altro processo: scegliere un'altra porta con Install.ps1 -Port."}
 if($Restart -and $owned.Count){
- $pending=Join-Path $PSScriptRoot 'winlink-radio.session.json'
- if((Test-Path -LiteralPath $pending) -and (Get-Content -LiteralPath $pending -Raw | ConvertFrom-Json).restoring){throw 'Attendere il ripristino della sessione Winlink radio prima di riavviare il pannello.'}
+ foreach($stateFile in @('winlink-radio.session.json','manual-forwarding.session.json')){
+  $pending=Join-Path $PSScriptRoot $stateFile
+  if((Test-Path -LiteralPath $pending) -and (Get-Content -LiteralPath $pending -Raw | ConvertFrom-Json).restoring){throw 'Attendere il ripristino della sessione radio prima di riavviare il pannello.'}
+ }
  foreach($proc in $owned){Stop-Process -Id $proc.ProcessId -ErrorAction Stop;Wait-Process -Id $proc.ProcessId -Timeout 10 -ErrorAction SilentlyContinue}
 }
 $listener=Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue

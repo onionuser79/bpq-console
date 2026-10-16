@@ -122,3 +122,15 @@ Il profilo cmsPeer (RMS per impostazione predefinita) deve avere script Internet
 Lo stato di recupero è nel file locale winlink-radio.session.json, escluso da Git. Dopo un riavvio il pannello riprende il ripristino; una modifica manuale concorrente del profilo sospende il ripristino automatico e richiede verifica tramite il pulsante dedicato. Lasciare il pannello in esecuzione durante lo scambio. Lo stato iniziale conferma la richiesta a BPQ; l’esito e i conteggi provengono dai log, senza presumere la consegna della posta.
 
 Verifica: `node --test test.mjs forwarding.test.mjs winlink-radio.test.mjs`.
+
+## Terminale Telnet
+
+La sezione **Terminale** apre una sessione Telnet reale verso BPQ sullo stesso PC, usando TCPPORT rilevata in BPQ32.cfg. **Collega** esegue l’accesso automatico con l’utente sysop configurato; le credenziali di accesso non vengono incluse nel testo restituito al browser. Non richiede VARA o un modem specifico. Se manca TCPPORT, il pulsante di navigazione viene nascosto.
+
+Il terminale usa fosfori giallo ambra, scanline leggere, bagliore e cursore lampeggiante (fermo quando il sistema richiede movimento ridotto). Invio invia il comando; ↑ e ↓ richiamano la cronologia della pagina. Il testo è selezionabile e copiabile. Pulisci svuota solo la schermata; Salva testo scarica quanto visualizzato; Disconnetti chiude il socket. Lo scorrimento automatico si sospende risalendo nel testo e riprende con Torna al fondo.
+
+Ogni sessione web ha un proprio collegamento e buffer in memoria, senza condivisione del terminale fra accessi. Le API richiedono autenticazione e CSRF per i comandi. Il server si collega soltanto al Telnet BPQ locale: non accetta host o porte forniti dal browser. Logout e scadenza dell’accesso chiudono la sessione; il socket viene chiuso anche dopo 90 secondi senza consultazione del terminale oppure 15 minuti senza comandi. Nessun registro viene salvato automaticamente su disco.
+
+È una console a righe per il nodo BPQ e le sue applicazioni: non emula applicazioni a schermo intero VT100. Il testo remoto viene visualizzato come testo, senza eseguire HTML o sequenze di controllo ANSI. Limiti: 1000 caratteri per comando, 200.000 caratteri di output in memoria e 100 comandi nella cronologia del browser.
+
+Verifica: `node --test test.mjs forwarding.test.mjs winlink-radio.test.mjs terminal.test.mjs`.

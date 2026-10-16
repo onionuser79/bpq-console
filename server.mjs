@@ -1,3 +1,4 @@
+import {RadioControl} from './radio-control.mjs';
 import {Terminal} from './terminal.mjs';
 import {SingleFlight} from './single-flight.mjs';
 import http from 'node:http';
@@ -25,6 +26,8 @@ import {parseAttachments,safeName,b2Body} from './attachments.mjs';
 const dir=path.dirname(fileURLToPath(import.meta.url));
 const config=await loadConfig();
 const root=config.root;
+const radioControl=new RadioControl(config);await radioControl.snapshot();
+setInterval(()=>radioControl.snapshot().catch(()=>{}),2000).unref();
 const journal=new Journal(config,dir);
 const sevenPlus=new SevenPlus(root);
 const upstream='http://127.0.0.1:'+config.httpPort;
@@ -72,7 +75,7 @@ async function dashboard(){
  return {updatedAt:new Date().toISOString(),radio:val(0)?parseRadio(val(0)):null,routes:val(1)?parseRoutes(val(1)):[],nodes:[...new Set(nodes)],counts:{messages:list.length,bulletins:list.filter(m=>m.type==='B').length,personal:list.filter(m=>m.type==='P').length},recent:list.slice(0,5),activity,sync,cms,errors:jobs.flatMap((r,i)=>r.status==='rejected'?[['Radio','Rete','Nodi','BBS'][i]+': '+r.reason.message]:[])};
 }
 let lastCmsRequest=0;
-const forwarding=new Forwarding(config,bpq,()=>telemetry.current);
+const forwarding=new Forwarding(config,bpq,()=>({...telemetry.current,txSuspended:radioControl.txSuspended,active:radioControl.blocked||radioControl.txSuspended||telemetry.current?.active}));
 const gatewayDirectory=new GatewayDirectory(config,dir);
 const winlinkRadio=new WinlinkRadio(config,dir,forwarding,gatewayDirectory);
 await winlinkRadio.init;
@@ -144,6 +147,8 @@ const server=http.createServer(async(req,res)=>{
  if(url.pathname==='/api/forwarding/manual/restore'&&req.method==='POST'){json(res,200,await manualForwarding.restore());return;}
  const fwdStart=url.pathname.match(/^\/api\/forwarding\/([A-Z0-9-]{1,32})\/sync$/);if(fwdStart&&req.method==='POST'){const peer=fwdStart[1];json(res,200,manualForwarding.routes.some(r=>r.id===peer)?await manualForwarding.startRoute(peer):await forwarding.start(peer));return;}
  if(url.pathname==='/api/dashboard'){json(res,200,await dashboard());return;}
+ if(url.pathname==='/api/radio/control'&&req.method==='GET'){json(res,200,await radioControl.snapshot());return;}
+ if(url.pathname==='/api/radio/control'&&req.method==='POST'){json(res,200,await radioControl.update(await body(req)));return;}
  if(url.pathname==='/api/telemetry'&&req.method==='GET'){json(res,200,telemetry);return;}
  if(url.pathname==='/api/messages'&&req.method==='GET'){json(res,200,await messages());return;}
  const attachmentRoute=url.pathname.match(/^\/api\/messages\/(\d+)\/attachments(?:\/(\d+))?$/);
@@ -162,7 +167,7 @@ const server=http.createServer(async(req,res)=>{
  }
  if(req.method!=='GET'){json(res,405,{error:'Metodo non disponibile'});return;}
  const vendor=url.pathname.match(/^\/vendor\/pdfjs\/(pdf\.min\.mjs|pdf\.worker\.min\.mjs|(?:standard_fonts|cmaps)\/[A-Za-z0-9_.-]+)$/);if(vendor&&!vendor[1].includes('..')){const bytes=await readFile(path.join(dir,'public','vendor','pdfjs',vendor[1]));res.writeHead(200,{'Content-Type':vendor[1].endsWith('.mjs')?'text/javascript':'application/octet-stream','Cache-Control':'public, max-age=86400'});res.end(bytes);return;}
- const files={'/terminal.js':'terminal.js','/terminal.css':'terminal.css','/winlink-radio.js':'winlink-radio.js','/winlink-radio.css':'winlink-radio.css','/forwarding.js':'forwarding.js','/forwarding.css':'forwarding.css','/journal.js':'journal.js','/journal.css':'journal.css','/world-land.json':'world-land.json','/monitor.js':'monitor.js','/monitor.css':'monitor.css','/':'index.html','/app.js':'app.js','/enhancements.js':'enhancements.js','/notifications.js':'notifications.js','/winlink.js':'winlink.js','/mission.js':'mission.js','/attachments.js':'attachments.js','/mission.css':'mission.css','/style.css':'style.css','/dark.css':'dark.css'};const file=files[url.pathname];if(!file){json(res,404,{error:'Pagina non trovata'});return;}const bytes=await readFile(path.join(dir,'public',file));res.writeHead(200,{'Content-Type':file.endsWith('.json')?'application/json':file.endsWith('.css')?'text/css; charset=utf-8':file.endsWith('.js')?'text/javascript; charset=utf-8':'text/html; charset=utf-8','Cache-Control':'no-cache'});res.end(bytes);
+ const files={'/radio-control.js':'radio-control.js','/radio-control.css':'radio-control.css','/terminal.js':'terminal.js','/terminal.css':'terminal.css','/winlink-radio.js':'winlink-radio.js','/winlink-radio.css':'winlink-radio.css','/forwarding.js':'forwarding.js','/forwarding.css':'forwarding.css','/journal.js':'journal.js','/journal.css':'journal.css','/world-land.json':'world-land.json','/monitor.js':'monitor.js','/monitor.css':'monitor.css','/':'index.html','/app.js':'app.js','/enhancements.js':'enhancements.js','/notifications.js':'notifications.js','/winlink.js':'winlink.js','/mission.js':'mission.js','/attachments.js':'attachments.js','/mission.css':'mission.css','/style.css':'style.css','/dark.css':'dark.css'};const file=files[url.pathname];if(!file){json(res,404,{error:'Pagina non trovata'});return;}const bytes=await readFile(path.join(dir,'public',file));res.writeHead(200,{'Content-Type':file.endsWith('.json')?'application/json':file.endsWith('.css')?'text/css; charset=utf-8':file.endsWith('.js')?'text/javascript; charset=utf-8':'text/html; charset=utf-8','Cache-Control':'no-cache'});res.end(bytes);
  }catch(e){json(res,502,{error:e.message||'BPQ temporaneamente non disponibile'});}
 });
 server.listen(port,'0.0.0.0',()=>console.log(`BPQ Console: http://127.0.0.1:${port}`));

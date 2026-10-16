@@ -101,6 +101,8 @@ Sono considerate soltanto le parti attualmente visibili nella BBS. Nessun messag
 
 ### Forwarding
 
+La pagina Forwarding presenta i partner in una tabella compatta con sync nella riga. Un click sulla riga (oppure Invio/Spazio da tastiera) apre il dettaglio con regole, script e storico: un solo partner alla volta. Il dettaglio e il focus vengono conservati durante gli aggiornamenti automatici.
+
 La pagina Forwarding legge i profili BBS nativi, le code aggiornate tramite BPQ, le regole TO/AT e gerarchiche, le fasce UTC (oppure locali se abilitate in BPQ), gli intervalli e gli ultimi scambi dai sette file di log BBS più recenti. Radio e Internet sono distinti usando percorso e porte configurate. Il prossimo tentativo è una stima basata sui log e non il timer interno BPQ. I comandi di connessione riservati sono oscurati.
 
 Ogni partner con script dispone di Sincronizza ora, anche se il timer automatico è disabilitato. Le richieste sono autenticate, protette da CSRF, limitate ai partner configurati e serializzate per evitare conflitti nella sessione amministrativa BPQ; sono bloccate durante una sessione rilevata, con modem impegnato o per 30 secondi dopo una richiesta. La conferma iniziale indica una richiesta a BPQ, mentre l’esito viene aggiornato dai log. Le regole restano modificabili in BPQ. I riquadri Arrivati nella BBS e Attività forwarding sono stati rimossi dalla home.

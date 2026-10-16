@@ -193,3 +193,5 @@ Tests cover protocol parsing, mail/attachments, journal, gateway validation, pro
 - **Script/task policy blocks execution:** review the files and your Windows policy; organisation restrictions cannot be overridden by the installer.
 
 Third-party PDF.js, font and CMap licences are retained under `public/vendor/pdfjs`; map attribution is in `public/WORLD-MAP-LICENSE.txt`.
+
+Packet controller integrations must acknowledge a reserved slot with `pttReady: true`, after checking that their BPQ PTT backend responds. A modem TCP connection alone is insufficient. The slot status must also contain the matching request ID, frequency, VHF phase and a fresh timestamp. Manual alternate routes share the partner queue; their native HF row is reserved during use and is not counted as a second active session.

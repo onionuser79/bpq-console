@@ -98,3 +98,11 @@ Il lettore individua i blocchi 7plus nei file .mes originali, preservando i byte
 Aprendo una qualsiasi parte completa, il file ricostruito appare fra gli allegati, con anteprima e download; le immagini vengono mostrate direttamente nel lettore e il testo codificato resta espandibile. Sono elencati i messaggi che compongono il gruppo. Parti mancanti o danneggiate bloccano il download del risultato e vengono indicate. Copie valide della stessa parte possono completare righe mancanti; righe discordanti non vengono accettate. Non è implementata la riparazione tramite file COR/ERR.
 
 Sono considerate soltanto le parti attualmente visibili nella BBS. Nessun messaggio viene modificato, scritto o cancellato; i risultati sono conservati in memoria (cache fino a 64 MB). Limite file ricostruito 32 MB, fino a 255 parti, scansione di messaggi fino a 2 MB ciascuno. Il download usa gli stessi controlli di sessione e autorizzazione degli altri allegati.
+
+### Forwarding
+
+La pagina Forwarding legge i profili BBS nativi, le code aggiornate tramite BPQ, le regole TO/AT e gerarchiche, le fasce UTC (oppure locali se abilitate in BPQ), gli intervalli e gli ultimi scambi dai sette file di log BBS più recenti. Radio e Internet sono distinti usando percorso e porte configurate. Il prossimo tentativo è una stima basata sui log e non il timer interno BPQ. I comandi di connessione riservati sono oscurati.
+
+Ogni partner con script dispone di Sincronizza ora, anche se il timer automatico è disabilitato. Le richieste sono autenticate, protette da CSRF, limitate ai partner configurati e serializzate per evitare conflitti nella sessione amministrativa BPQ; sono bloccate durante una sessione rilevata, con modem impegnato o per 30 secondi dopo una richiesta. La conferma iniziale indica una richiesta a BPQ, mentre l’esito viene aggiornato dai log. Le regole restano modificabili in BPQ. I riquadri Arrivati nella BBS e Attività forwarding sono stati rimossi dalla home.
+
+Verifica: `node --test test.mjs forwarding.test.mjs`.

@@ -2,7 +2,7 @@
 .callsign-pair>div{display:flex;flex-direction:column;gap:11px}.callsign-pair>div:last-child{text-align:right}.callsign-pair small{font-size:8px;letter-spacing:1.5px;color:#617d9b}.modem-session.idle .callsign-pair>div:first-child b{color:#deedfa}.modem-session.connected .callsign-pair small{color:#7daa9b}
 @media(min-width:1200px) and (min-height:820px){
  body:has(#home:not([hidden])) .topbar{height:64px}
- #home{height:calc(100dvh - 64px);max-width:none;display:grid;grid-template-rows:56px 100px minmax(380px,1fr) minmax(100px,.42fr) 14px;gap:14px;padding:18px 28px 14px}
+ #home{height:calc(100dvh - 64px);max-width:none;display:grid;grid-template-rows:56px 100px minmax(380px,1fr) 14px;gap:14px;padding:18px 28px 14px}
  #home .mission-heading,#home .metrics,#home .overview-grid,#home .page-footer{margin:0}
  #home .mission-heading h1{font-size:28px;margin-top:6px}
  #home .metrics article{min-height:0;padding:15px 20px}

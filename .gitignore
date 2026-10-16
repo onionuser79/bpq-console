@@ -17,6 +17,7 @@ work/
 Thumbs.db
 
 console.config.json
+console.config.json.*
 
 station-locations.json
 station-locations.json.tmp

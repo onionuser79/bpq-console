@@ -14,6 +14,31 @@ export function distanceKm(a,b){const r=x=>x*Math.PI/180,dlat=r(b.lat-a.lat),dlo
 function stamp(date,time){return `${date.length===6?'20'+date.slice(0,2)+'-'+date.slice(2,4)+'-'+date.slice(4):date}T${time}Z`;}
 function record(call,at,service,transport,direction,source){return {id:service+'-'+call+'-'+at,call,localCall:null,startedAt:at,connectedAt:null,endedAt:null,service,transport,direction,status:'incomplete',txBytes:null,rxBytes:null,trafficScope:null,snr:null,frequency:null,port:null,receivedMessages:0,sentMessages:0,messages:[],events:[],sources:[source]};}
 function event(s,at,text){if(s.events.length<120)s.events.push({at,text});}
+export function parseTelnetLog(text,source='Telnet'){
+ const rows=[],streams=new Map();
+ for(const line of text.split(/\r?\n/)){
+  const m=line.match(/^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2}):(\d{2})\s+(\d+)\s+(\S+)\s+(.*)$/);if(!m)continue;
+  const at=new Date(Number(m[3]),Number(m[2])-1,Number(m[1]),Number(m[4]),Number(m[5]),Number(m[6])).toISOString(),stream=m[7],ip=m[8],text=m[9];let a;
+  if(a=text.match(/^Incoming Connect on Port (\d+)$/i))streams.set(stream,{port:Number(a[1]),ip});
+  if(a=text.match(/^Call Accepted\.?\s+Callsign=([A-Z0-9-]+)\s*$/i)){const connection=streams.get(stream);rows.push({at,call:a[1].toUpperCase(),local:/^(127\.|::1$)/.test(ip),port:connection?.ip===ip?connection.port:null,source});}
+ }
+ return rows;
+}
+export function classifyTransport(s,config,telnet=[]){
+ if(s.transport==='Unknown'&&s.frequency){s.transport='Radio';s.transportEvidence='Comando RADIO registrato nella sessione';}
+ const port=config.ports?.find(p=>p.id===s.port);
+ if(port){s.transport=/TELNET/i.test(port.driver)?'Internet':/AXIP/i.test(port.driver)?'NET/ROM':'Radio';s.transportEvidence='Porta BPQ '+port.id+' · '+(port.name||port.driver);}
+ if(s.transport==='Unknown'){
+  const match=telnet.filter(t=>base(t.call)===base(s.call)&&Math.abs(Date.parse(t.at)-Date.parse(s.startedAt))<=20000).sort((a,b)=>Math.abs(Date.parse(a.at)-Date.parse(s.startedAt))-Math.abs(Date.parse(b.at)-Date.parse(s.startedAt)))[0];
+  if(match){s.transport=match.local?'Local':'Internet';s.transportEvidence='Correlazione con accesso Telnet BPQ in '+match.source;if(!s.sources.includes(match.source))s.sources.push(match.source);}
+ }
+ if(s.transport==='Unknown'){
+  s.transport=s.service==='Winlink'?'CMS':'BPQ';
+  s.transportEvidence=s.service==='Winlink'?'Accesso al gateway Winlink confermato dal log CMS. Il mezzo di ingresso al nodo non è archiviato.':'Accesso al servizio '+s.service+' del nodo BPQ confermato. La porta di ingresso non è archiviata.';
+ }
+ if(!s.transportEvidence)s.transportEvidence=s.transport==='Radio'?'Sessione radio registrata dal modem':s.transport==='NET/ROM'?'Collegamento NET/ROM registrato da BPQ':'Trasporto registrato dal servizio';
+ return s;
+}
 export function parseVaraLog(text,source='VARAHF.log',own=''){
  const out=[];let current=null,incoming=false,pendingSnr=null;
  const start=(call,at,direction)=>{if(current)out.push(current);current=record(call,at,'Radio','Radio',direction,source);current.mode='VARA';};
@@ -37,6 +62,8 @@ export function parseBbsLog(text,source='BBS',service='BBS'){
   if(/Connecting to (?:BBS|Chat Node)|Incoming Connect from/i.test(t)){if(s)out.push(s);s=record(peer,at,peer==='RMS'?'Winlink':service,peer==='RMS'?'Internet':'Unknown',/Incoming/i.test(t)?'incoming':'outgoing',source);open.set(peer,s);event(s,at,'Avvio '+s.service);}
   if(!s)continue;
   if(a=t.match(/ATTACH\s+(\d+)/i)){s.port=Number(a[1]);s.transport='Radio';event(s,at,'Porta BPQ '+s.port);}
+  if(a=t.match(/^(?:C|CONNECT)\s+(\d+)\s+\S+/i)){s.port=Number(a[1]);event(s,at,'Connessione sulla porta BPQ '+s.port);}
+  if(s.transport==='Unknown'&&/^(?:C|CONNECT)\s+[A-Z0-9]+:[A-Z0-9-]+\s*$/i.test(t))s.transport='NET/ROM';
   if(a=t.match(/^RADIO\s+([\d.]+)\s+(\S+)/i)){s.frequency=Number(a[1]);event(s,at,'Frequenza '+a[1]+' MHz '+a[2]);}
   if(a=t.match(/(?:\*\*\* Connected to|Connected to\s+(?:[A-Z0-9]+:)?)([A-Z0-9-]+)/i)){if(validCall(a[1]))s.call=a[1];s.connectedAt=at;event(s,at,'Connessione al nodo '+s.call);}
   if(service==='Chat'&&/Connected to [A-Z0-9]+:[A-Z0-9-]+/.test(t)){s.transport='NET/ROM';s.connectedAt=at;}
@@ -68,11 +95,11 @@ export class Journal{
  constructor(config,dir){this.config=config;this.dir=dir;this.cache=new Map();this.pending=null;this.savedAt=0;this.locationQueue=Promise.resolve();}
  async parsed(file,parse){try{const info=await stat(file);const key=info.size+':'+info.mtimeMs;const prior=this.cache.get(file);if(prior?.key===key)return prior.value;let text=await readFile(file,'utf8');const truncated=Buffer.byteLength(text)>16*1024*1024;if(truncated)text=text.slice(-8*1024*1024).split('\n').slice(1).join('\n');const value={rows:parse(text,path.basename(file)),truncated};this.cache.set(file,{key,value});return value;}catch{return {rows:[],unavailable:true};}}
  async snapshot(){if(this.pending)return this.pending;if(this.last&&Date.now()-this.savedAt<10000)return this.last;this.pending=this.read();try{this.last=await this.pending;this.savedAt=Date.now();return this.last}finally{this.pending=null}}
- async read(){const root=this.config.root,logs=path.join(root,'Logs');let files=[];try{files=await readdir(logs)}catch{}const after=Date.now()-30*86400000;const bbs=[],cms=[],radio=[],warnings=[];let first=null;
-  for(const name of files.sort()){let m,kind,date;if(m=name.match(/^log_(\d{6})_(BBS|CHAT)\.txt$/)){date='20'+m[1].slice(0,2)+'-'+m[1].slice(2,4)+'-'+m[1].slice(4);kind=m[2];}else if(m=name.match(/^CMSAccess_(\d{4})(\d{2})(\d{2})\.log$/)){date=m[1]+'-'+m[2]+'-'+m[3];kind='CMS';}else continue;if(Date.parse(date+'T23:59:59Z')<after)continue;first=!first||date<first?date:first;const result=await this.parsed(path.join(logs,name),(text,source)=>kind==='CMS'?parseCmsLog(text,date,this.config.sysop.call,source):parseBbsLog(text,source,kind==='CHAT'?'Chat':'BBS'));(kind==='CMS'?cms:bbs).push(...result.rows);if(result.truncated)warnings.push(name+': letta la parte finale (file grande)');}
+ async read(){const root=this.config.root,logs=path.join(root,'Logs');let files=[];try{files=await readdir(logs)}catch{}const after=Date.now()-30*86400000;const bbs=[],cms=[],radio=[],telnet=[],warnings=[];let first=null;
+  for(const name of files.sort()){let m,kind,date;if(m=name.match(/^Telnet_(\d{6})\.log$/)){date='20'+m[1].slice(0,2)+'-'+m[1].slice(2,4)+'-'+m[1].slice(4);if(Date.parse(date+'T23:59:59Z')>=after){const result=await this.parsed(path.join(logs,name),parseTelnetLog);telnet.push(...result.rows);if(result.truncated)warnings.push(name+': letta la parte finale (file grande)');}continue;}if(m=name.match(/^log_(\d{6})_(BBS|CHAT)\.txt$/)){date='20'+m[1].slice(0,2)+'-'+m[1].slice(2,4)+'-'+m[1].slice(4);kind=m[2];}else if(m=name.match(/^CMSAccess_(\d{4})(\d{2})(\d{2})\.log$/)){date=m[1]+'-'+m[2]+'-'+m[3];kind='CMS';}else continue;if(Date.parse(date+'T23:59:59Z')<after)continue;first=!first||date<first?date:first;const result=await this.parsed(path.join(logs,name),(text,source)=>kind==='CMS'?parseCmsLog(text,date,this.config.sysop.call,source):parseBbsLog(text,source,kind==='CHAT'?'Chat':'BBS'));(kind==='CMS'?cms:bbs).push(...result.rows);if(result.truncated)warnings.push(name+': letta la parte finale (file grande)');}
   const varaLog=this.config.varaLogPath; if(varaLog){const result=await this.parsed(varaLog,(t,s)=>parseVaraLog(t,s,this.config.sysop.call));radio.push(...result.rows.filter(s=>Date.parse(s.startedAt)>=after));if(result.unavailable)warnings.push('Log VARA non disponibile: traffico radio storico incompleto');}
   for(const s of bbs){const port=this.config.ports?.find(p=>p.id===s.port);if(port&&/TELNET/i.test(port.driver))s.transport='Internet';else if(port&&/AXIP/i.test(port.driver))s.transport='NET/ROM';}
-  const sessions=mergeSessions(bbs,radio,cms).slice(0,5000);let locations={};try{locations=JSON.parse(await readFile(path.join(this.dir,'station-locations.json'),'utf8'))}catch{}
+  const sessions=mergeSessions(bbs,radio,cms).map(s=>classifyTransport(s,this.config,telnet)).slice(0,5000);let locations={};try{locations=JSON.parse(await readFile(path.join(this.dir,'station-locations.json'),'utf8'))}catch{}
   const stations=new Map();for(const s of sessions){if(!validCall(s.call)||base(s.call)===base(this.config.sysop.call))continue;const call=base(s.call);let station=stations.get(call);if(!station){const position=locatorPosition(locations[call]?.locator);station={call,position:position?{...position,source:locations[call]?.source||'Locator inserito manualmente'}:null,lastSeen:s.startedAt,sessions:0,services:[],txBytes:0,rxBytes:0};stations.set(call,station);}station.sessions++;if(!station.services.includes(s.service))station.services.push(s.service);station.txBytes+=s.txBytes||0;station.rxBytes+=s.rxBytes||0;}
   const own={call:this.config.nodeCall,position:locatorPosition(this.config.locator)};if(own.position)own.position.source='LOCATOR di BPQ';for(const s of stations.values())s.distance=own.position&&s.position?distanceKm(own.position,s.position):null;
   return {updatedAt:new Date().toISOString(),since:first,sessions,stations:[...stations.values()],own,warnings,limited:sessions.length>=5000};

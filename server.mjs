@@ -36,7 +36,7 @@ const upstream='http://127.0.0.1:'+config.httpPort;
 const sessions=new Map(), attempts=new Map();
 const port=config.port;
 const credentials=async()=>{const found=parseConfig(await readFile(path.join(root,'BPQ32.cfg'),'utf8')).users.find(u=>u.user===config.sysop.user);if(!found)throw new Error('Account sysop configurato non trovato');return found;};
-const chat=new Chat(credentials,{port:config.telnetPort,call:config.sysop.call,alias:config.alias});
+const chat=new Chat(credentials,{port:config.telnetPort,call:config.sysop.call,alias:config.alias,...config.telnetPrompts});
 const monitor=new Monitor(credentials,{port:config.monitorPort});
 const varaRate=config.features.vara?new VaraRate(config.varaSyslogPort||18514):null;
 let telemetry={current:null,history:[]},telemetryBusy=false,priorTraffic=null,priorCpu=null,varaCpu=null,priorVaraCpu=null;
@@ -115,6 +115,7 @@ const server=http.createServer(async(req,res)=>{
  if(!/^(localhost|127\.0\.0\.1|192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})$/.test(host.split(':')[0])||host.split(':')[1]!==String(port)){json(res,403,{error:'Host non autorizzato'});return;}
  res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('X-Frame-Options','DENY');res.setHeader('Referrer-Policy','same-origin');res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; worker-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
  const url=new URL(req.url,'http://'+host);
+ if(url.pathname==='/ui-config.js'&&req.method==='GET'){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-cache'});res.end('globalThis.BPQ_DEFAULT_LANGUAGE='+JSON.stringify(config.language||null)+';');return;}
  if(url.pathname==='/health'&&req.method==='GET'){json(res,200,{service:'bpq-console',pid:process.pid});return;}
  if(req.method==='POST'&&req.headers.origin!=='http://'+host){json(res,403,{error:'Origine non autorizzata'});return;}
  if(url.pathname==='/api/login'&&req.method==='POST'){
@@ -128,7 +129,7 @@ const server=http.createServer(async(req,res)=>{
  if(req.method==='POST'&&!equal(req.headers['x-csrf-token']||'',user.csrf)){json(res,403,{error:'Sessione non valida. Ricarica la pagina.'});return;}
  if(url.pathname.startsWith('/api/terminal')){
   if(!config.telnetPort)throw new Error('Porta Telnet BPQ non configurata');
-  if(!user.terminal)user.terminal=new Terminal(async()=>{const c=await loadConfig();return c.sysop;},{port:config.telnetPort});
+  if(!user.terminal)user.terminal=new Terminal(async()=>{const c=await loadConfig();return c.sysop;},{port:config.telnetPort,...config.telnetPrompts});
   const terminal=user.terminal;
   if(url.pathname==='/api/terminal'&&req.method==='GET'){const after=Number(url.searchParams.get('after')||0);if(!Number.isSafeInteger(after)||after<0)throw new Error('Cursore non valido');json(res,200,terminal.snapshot(after));return;}
   if(url.pathname==='/api/terminal/connect'&&req.method==='POST'){json(res,200,await terminal.connect());return;}

@@ -38,7 +38,8 @@ export async function prepareInstall(options={},dependencies={}){
  const catControl=options.catControl??(sameRadio&&saved.winlinkRadio?.catControl===true);
  if(catControl&&(!radio||!modemFamily(radio.driver)))throw new Error('Winlink radio richiede un modem HF VARA, Pactor o ARDOP');
  const vara=Boolean(radio&&/^VARA/i.test(radio.driver));
- const config={...saved,nodeExe:process.execPath,bpqRoot:root,httpPort,port,radioPort:radio?.id??null,radioDriver:radio?.driver??null,sysopUser,forwardPeer,cmsPeer,varaSyslogPort:saved.varaSyslogPort??18514,varaLogPath:vara?(options.varaLogPath??(sameRadio?saved.varaLogPath:null)??null):null,winlinkRadio:{...(sameRadio?saved.winlinkRadio:{}),catControl:Boolean(catControl)}};
+ const language=options.language??previous.language??null;if(language!=null&&!['it','en'].includes(language))throw new Error('language deve essere it oppure en');
+ const config={...saved,...(language?{language}:{}),nodeExe:process.execPath,bpqRoot:root,httpPort,port,radioPort:radio?.id??null,radioDriver:radio?.driver??null,sysopUser,forwardPeer,cmsPeer,varaSyslogPort:saved.varaSyslogPort??18514,varaLogPath:vara?(options.varaLogPath??(sameRadio?saved.varaLogPath:null)??null):null,winlinkRadio:{...(sameRadio?saved.winlinkRadio:{}),catControl:Boolean(catControl)}};
  if(!validPort(Number(config.varaSyslogPort)))throw new Error('Porta syslog VARA non valida');
  const warnings=[];if(detected.radioPorts.length>1&&options.radioPort==null&&saved.radioPort==null)warnings.push('Più modem rilevati: selezionata la prima porta; usare -RadioPort per cambiarla.');
  if(detected.winlink&&!peers.includes(cmsPeer))warnings.push('Profilo CMS non presente: configurarlo in BPQ prima di usare il sync Winlink.');
@@ -51,7 +52,7 @@ export async function saveInstall(plan){
  let backup=null;try{backup=plan.configPath+'.'+new Date().toISOString().replace(/[:.]/g,'-')+'.backup';await copyFile(plan.configPath,backup);}catch(e){if(e.code!=='ENOENT')throw e;backup=null;}
  await writeFile(plan.configPath+'.tmp',JSON.stringify(plan.config,null,2)+'\n');await rename(plan.configPath+'.tmp',plan.configPath);return {changed:true,backup};
 }
-export function parseArgs(args){const names={'bpq-root':'bpqRoot',port:'port','http-port':'httpPort','radio-port':'radioPort','sysop-user':'sysopUser','forward-peer':'forwardPeer','cms-peer':'cmsPeer','vara-log':'varaLogPath','config-path':'configPath'},options={};
+export function parseArgs(args){const names={'bpq-root':'bpqRoot',port:'port','http-port':'httpPort','radio-port':'radioPort','sysop-user':'sysopUser','forward-peer':'forwardPeer','cms-peer':'cmsPeer','vara-log':'varaLogPath','config-path':'configPath',language:'language'},options={};
  for(let i=0;i<args.length;i++){const n=args[i];if(n==='--check-only'){options.checkOnly=true;continue;}if(n==='--enable-radio-cat'||n==='--disable-radio-cat'){if(options.catControl!==undefined)throw new Error('Specificare una sola opzione CAT');options.catControl=n==='--enable-radio-cat';continue;}const key=names[n.slice(2)];if(!n.startsWith('--')||!key||args[i+1]===undefined||args[i+1].startsWith('--'))throw new Error('Opzione installer non valida o valore mancante');options[key]=args[++i];}return options;
 }
 if(process.argv[1]&&samePath(process.argv[1],fileURLToPath(import.meta.url))){try{const options=parseArgs(process.argv.slice(2)),plan=await prepareInstall(options);console.log(JSON.stringify(plan.report,null,2));if(!options.checkOnly){const saved=await saveInstall(plan);console.log(saved.changed?'Configurazione salvata senza password. Backup precedente: '+(saved.backup||'prima installazione'):'Configurazione invariata.');}}catch(e){console.error('Installazione interrotta: '+e.message);process.exitCode=1;}}

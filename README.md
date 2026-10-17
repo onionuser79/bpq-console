@@ -2,6 +2,12 @@
 
 A local web dashboard for BPQ32: node status, BBS, Winlink, forwarding, chat, traffic monitor, contact journal, station map and an amber Telnet terminal. Callsigns, aliases, locator and ports come from your station configuration. Node.js backend with no external npm dependencies; HTML/CSS/JavaScript frontend.
 
+## Interface language
+
+Choose **Auto · System**, **Italiano** or **English** in the login screen or dashboard header. Auto follows the first preferred browser language (normally inherited from the PC): Italian for `it` / `it-*`, English otherwise. The choice is saved in that browser and applies immediately, without signing out or interrupting a radio session. Dates and numbers follow the selected language; the local timezone is unchanged. Mail, bulletin subjects and bodies, chat messages, attachment contents, terminal output and radio traffic remain original. No online translation service is used.
+
+Interface copy is maintained in `public/i18n.js`; add new UI phrases and parameterised status patterns there. Mark custom data widgets with `data-no-i18n` so their content is preserved.
+
 ## Requirements
 
 - Windows and Windows PowerShell 5.1 or later.

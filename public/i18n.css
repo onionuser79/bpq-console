@@ -1,0 +1,6 @@
+.language-picker{display:inline-flex;align-items:center;gap:7px;color:#a5b8ba;flex:none;font-size:13px}
+.language-picker select{font:inherit;color:#dce8e5;background:#111c22;border:1px solid #34454c;border-radius:7px;padding:6px 25px 6px 9px;max-width:145px;cursor:pointer;min-height:32px}
+.language-picker select:focus-visible{outline:2px solid #91c7b5;outline-offset:2px}
+.language-login{justify-content:center;margin-top:16px;width:100%}
+.language-toolbar{margin-right:8px}
+@media(max-width:700px){.language-toolbar{margin-right:0;gap:3px}.language-toolbar>span{display:none}.language-toolbar select{max-width:113px;padding-left:6px;font-size:12px}.topbar>div{gap:6px}}

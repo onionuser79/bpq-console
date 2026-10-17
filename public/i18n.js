@@ -8,7 +8,6 @@ Accedi con l’utente e la password Telnet del tuo BPQ.|Sign in with your BPQ Te
 Utente|Username
 Il tuo utente BPQ|Your BPQ username
 Entra nel pannello|Open dashboard
-Created by IU2EUG · PC e rete locale|Created by IU2EUG · PC and local network
 LA TUA STAZIONE|YOUR STATION
 Panoramica|Overview
 Rete & nodi|Network & nodes
@@ -545,7 +544,6 @@ CPU sistema|System CPU
 traffico BPQ TX RX|BPQ TX RX traffic
 cronologia|history
 Invio per inviare|Enter to send
-Auto · Sistema|Auto · System
 Account sysop configurato non trovato|Configured sysop account not found
 Timeout BPQ|BPQ timeout
 WebMail BPQ non disponibile|BPQ WebMail unavailable
@@ -612,12 +610,12 @@ Collega prima il terminale|Connect the terminal first
 Invia un solo comando, massimo 1000 caratteri|Send one command, up to 1000 characters
 `;
  const dictionary=new Map(entries.trim().split('\n').map(line=>line.split('|')));
- function resolveLanguage(preference='auto',languages=[]){
+ function resolveLanguage(preference=null,languages=[]){
   if(preference==='it'||preference==='en')return preference;
   // The first browser language is the user's preferred UI language; English is the fallback.
   return /^it(?:-|$)/i.test(languages[0]||'')?'it':'en';
  }
- let preference='auto',language='it';
+ let preference=null,language='it';
  const patterns=[
   [/^Stazione \/ (.+)$/,m=>'Station / '+translate(m[1])],
   [/^(\d+) bollettini · (\d+) personali$/,m=>m[1]+' bulletins · '+m[2]+' personal'],
@@ -662,9 +660,9 @@ Invia un solo comando, massimo 1000 caratteri|Send one command, up to 1000 chara
  const api={t,resolveLanguage,get language(){return language},get preference(){return preference},locale:()=>language==='it'?'it-IT':'en-GB'};
  globalThis.BPQI18n=api;
  if(typeof document==='undefined')return;
- try{const saved=localStorage.getItem('bpq-language');if(['it','en','auto'].includes(saved))preference=saved;}catch{}
+ try{const saved=localStorage.getItem('bpq-language');if(['it','en'].includes(saved))preference=saved;}catch{}
  const browserLanguages=()=>navigator.languages?.length?navigator.languages:[navigator.language];
- language=resolveLanguage(preference,browserLanguages());document.documentElement.lang=language;
+ language=resolveLanguage(preference,browserLanguages());preference=language;try{localStorage.setItem('bpq-language',language);}catch{}document.documentElement.lang=language;
  const originals=new WeakMap(),attributes=new WeakMap();
  // These are user/protocol data, never interface copy. Do not translate their labels or contents.
  const protectedContent='script,style,textarea,pre,code,[contenteditable],[data-no-i18n],.reader-body,.mail-subject,.mail-from,.mail-category,.reader-header h2,.reader-meta b,.chat-message-content p,.chat-message-meta strong,.chat-user-name,.chat-user b,.chat-user small,.room-button,#chat-room-name,.attachment-row b,#attachment-title,#delete-subject,.arrival-toast small,.side-station,.profile>div,.mission-heading h1,.mission-location,.modem-brand,#caller-call,#called-call,.service-call,#nodes,.wl-account,#wl-gateway-rows td:nth-child(2),#category option:not([value]),#terminal-output,.monitor-frame';
@@ -696,9 +694,9 @@ Invia un solo comando, massimo 1000 caratteri|Send one command, up to 1000 chara
  }
  let observer;
  function observe(){observer.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['title','placeholder','aria-label']});}
- function syncControls(){document.querySelectorAll('[data-language-select]').forEach(select=>{select.value=preference;});}
+ function syncControls(){document.querySelectorAll('[data-language-switch]').forEach(control=>{control.setAttribute('aria-checked',String(language==='en'));control.setAttribute('title',language==='en'?'Switch to Italian':'Passa all’inglese');});}
  api.setLanguage=value=>{
-  if(!['auto','it','en'].includes(value))return;
+  if(!['it','en'].includes(value))return;
   preference=value;try{localStorage.setItem('bpq-language',value);}catch{}
   language=resolveLanguage(value,browserLanguages());document.documentElement.lang=language;
   observer?.disconnect();apply();syncControls();if(observer)observe();
@@ -707,7 +705,11 @@ Invia un solo comando, massimo 1000 caratteri|Send one command, up to 1000 chara
  globalThis.bpqConfirm=message=>globalThis.confirm(t(message));
  globalThis.bpqPrompt=(message,defaultValue='')=>globalThis.prompt(t(message),defaultValue);
  function mount(){
-  const picker=place=>{const label=document.createElement('label');label.className='language-picker '+place;label.innerHTML='<span aria-hidden="true">◎</span><select data-language-select aria-label="Language / Lingua"><option value="auto">Auto · Sistema</option><option value="it">Italiano</option><option value="en">English</option></select>';label.querySelector('select').onchange=e=>api.setLanguage(e.target.value);return label;};
+  const picker=place=>{
+   const control=document.createElement('button');control.type='button';control.className='language-switch '+place;control.dataset.languageSwitch='';control.setAttribute('role','switch');control.setAttribute('aria-label','English / Italiano');
+   control.innerHTML='<span class="language-thumb" aria-hidden="true"></span><span class="language-choice" aria-hidden="true"><svg class="language-flag" viewBox="0 0 60 40"><rect width="60" height="40" fill="#fff"/><path d="M0 0h20v40H0z" fill="#009246"/><path d="M40 0h20v40H40z" fill="#ce2b37"/></svg><span>IT</span></span><span class="language-choice" aria-hidden="true"><svg class="language-flag" viewBox="0 0 60 40"><rect width="60" height="40" fill="#193775"/><path d="m0 0 60 40M60 0 0 40" stroke="#fff" stroke-width="9"/><path d="m0 0 60 40M60 0 0 40" stroke="#c73545" stroke-width="3"/><path d="M30 0v40M0 20h60" stroke="#fff" stroke-width="13"/><path d="M30 0v40M0 20h60" stroke="#c73545" stroke-width="7"/></svg><span>EN</span></span>';
+   control.onclick=()=>api.setLanguage(language==='it'?'en':'it');control.onkeydown=e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();api.setLanguage(e.key==='ArrowRight'?'en':'it');}};return control;
+  };
   document.querySelector('.login-card')?.append(picker('language-login'));
   document.querySelector('.topbar > div')?.prepend(picker('language-toolbar'));
   syncControls();apply();observer=new MutationObserver(records=>{
@@ -717,5 +719,4 @@ Invia un solo comando, massimo 1000 caratteri|Send one command, up to 1000 chara
   });observe();
  }
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();
- globalThis.addEventListener('languagechange',()=>{if(preference==='auto')api.setLanguage('auto');});
 })();

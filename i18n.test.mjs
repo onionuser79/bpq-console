@@ -8,17 +8,17 @@ function client(languages=['it-IT'],saved=null){
  const context=vm.createContext({navigator:{languages},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},document:{documentElement:{lang:''},readyState:'loading',body:null,addEventListener(){},querySelectorAll:()=>[],dispatchEvent:e=>events.push(e)},addEventListener(){},CustomEvent:class{constructor(type,options){Object.assign(this,{type,...options});}}});
  vm.runInContext(source,context);return {api:context.BPQI18n,document:context.document,storage,events};
 }
-test('automatic UI language follows the first browser language, with English fallback',()=>{
+test('first visit chooses a concrete saved language from the browser, with English fallback',()=>{
  for(const [languages,expected]of [[['it-IT','en-US'],'it'],[['en-US','it'],'en'],[['de-DE'],'en'],[[],'en']]){
-  const {api,document}=client(languages);assert.equal(api.language,expected);assert.equal(document.documentElement.lang,expected);
+  const {api,document,storage}=client(languages);assert.equal(api.language,expected);assert.equal(document.documentElement.lang,expected);assert.equal(api.preference,expected);assert.equal(storage.get('bpq-language'),expected);
  }
 });
 test('explicit language overrides automatic detection and is saved per browser',()=>{
  const {api,storage,document}=client(['en-US'],'it');assert.equal(api.t('Connetti'),'Connetti');
  api.setLanguage('en');assert.equal(api.t('Connetti'),'Connect');assert.equal(storage.get('bpq-language'),'en');assert.equal(document.documentElement.lang,'en');assert.equal(api.locale(),'en-GB');
  api.setLanguage('it');assert.equal(api.t('Connetti'),'Connetti');assert.equal(api.locale(),'it-IT');
- api.setLanguage('auto');assert.equal(api.language,'en');assert.equal(api.preference,'auto');
- api.setLanguage('invalid');assert.equal(api.preference,'auto');
+ api.setLanguage('auto');assert.equal(api.language,'it');assert.equal(api.preference,'it');
+ api.setLanguage('invalid');assert.equal(api.preference,'it');
 });
 test('UI translations handle counters, statuses, decorative icons and dynamic values',()=>{
  const {api}=client(['en']);
@@ -32,3 +32,5 @@ test('UI translations handle counters, statuses, decorative icons and dynamic va
  assert.equal(api.t('HB9ON-2'),'HB9ON-2');
  assert.equal(api.t('Custom unknown text'),'Custom unknown text');
 });
+
+test('legacy Auto preference migrates to a concrete language',()=>{const {api,storage}=client(['en-US'],'auto');assert.equal(api.preference,'en');assert.equal(storage.get('bpq-language'),'en');});

@@ -1,3 +1,4 @@
+import {SyncOperations} from './sync-operations.mjs';
 import {RadioControl} from './radio-control.mjs';
 import {Terminal} from './terminal.mjs';
 import {SingleFlight} from './single-flight.mjs';
@@ -82,6 +83,7 @@ const winlinkRadio=new WinlinkRadio(config,dir,forwarding,gatewayDirectory);
 await winlinkRadio.init;
 const manualForwarding=new ManualForwarding(config,dir,forwarding);
 await manualForwarding.init;
+const syncOperations=new SyncOperations(forwarding);
 async function syncNow(peer=config.forwardPeer){if(!config.features.bbs)throw new Error('BBS non configurata');return forwarding.start(peer);}
 const messageMetadata=new ProgressiveMetadata(async item=>{const fields={...await messageTimes(item.id)};if(item.type==='P'&&(item.to==='RMS'||item.needsMetadata)){const f=await messageFields(item.id);Object.assign(fields,{from:f.From||item.from,to:f.To||item.to,subject:f.Title||item.subject,via:f.VIA||item.via});}return fields;});
 const timestampCache=new Map();
@@ -145,6 +147,14 @@ const server=http.createServer(async(req,res)=>{
  if(url.pathname==='/api/logout'&&req.method==='POST'){const token=req.headers.cookie.match(/alnode=([a-f0-9]+)/)?.[1];user.terminal?.close();sessions.delete(token);res.setHeader('Set-Cookie','alnode=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');json(res,200,{ok:true});return;}
  if(url.pathname==='/api/journal'&&req.method==='GET'){json(res,200,await journal.snapshot());return;}
  if(url.pathname==='/api/stations/location'&&req.method==='POST'){const data=await body(req);json(res,200,await journal.saveLocation(String(data.call||''),String(data.locator||'')));return;}
+ if(url.pathname==='/api/sync/jobs'&&req.method==='GET'){json(res,200,[...syncOperations.jobs.values()].filter(j=>!j.endedAt).map(j=>syncOperations.snapshot(j)));return;}
+ if(url.pathname==='/api/sync/jobs'&&req.method==='POST'){
+ const data=await body(req);let spec;
+ if(data.kind==='forwarding'&&config.features.bbs){const route=manualForwarding.routes.find(r=>r.id===data.peer),profile=(await forwarding.profiles()).find(p=>p.call===data.peer);if(!route&&!profile)throw Error('Percorso di forwarding non configurato');spec={kind:data.kind,peer:route?.peer||profile.call,label:route?.label||profile.call,frequency:route?.frequencyMHz||Number(profile?.frequency?.[0])||null,mode:route?.mode||profile?.frequency?.[1]||null,client:route?manualForwarding:null,run:signal=>route?manualForwarding.startRoute(route.id,{signal}):forwarding.start(profile.call,{signal})};}
+ else if(data.kind==='winlink-radio'&&config.features.winlink){const channel=await gatewayDirectory.selected(String(data.channelId||''));spec={kind:data.kind,peer:config.cmsPeer||'RMS',label:channel.call,frequency:channel.dialHz/1e6,mode:channel.radioMode||channel.mode,client:winlinkRadio,run:signal=>winlinkRadio.start(channel.id,{signal})};}
+ else if(data.kind==='winlink-internet'&&config.features.winlink){const peer=config.cmsPeer||'RMS';spec={kind:data.kind,peer,label:'Winlink CMS · Internet',run:signal=>forwarding.start(peer,{signal})};}
+ else throw Error('Tipo di sincronizzazione non disponibile');json(res,202,syncOperations.start(spec));return;}
+ const syncJob=url.pathname.match(/^\/api\/sync\/jobs\/([a-f0-9-]{36})(\/abort)?$/);if(syncJob&&req.method==='GET'&&!syncJob[2]){json(res,200,syncOperations.get(syncJob[1]));return;}if(syncJob&&req.method==='POST'&&syncJob[2]){json(res,200,await syncOperations.abort(syncJob[1]));return;}
  if(url.pathname==='/api/forwarding'&&req.method==='GET'){const data=await forwarding.snapshot();json(res,200,{...data,manualSession:manualForwarding.snapshot(),profiles:manualForwarding.displayProfiles(data.profiles)});return;}
  if(url.pathname==='/api/forwarding/manual/restore'&&req.method==='POST'){json(res,200,await manualForwarding.restore());return;}
  const fwdStart=url.pathname.match(/^\/api\/forwarding\/([A-Z0-9-]{1,32})\/sync$/);if(fwdStart&&req.method==='POST'){const peer=fwdStart[1];json(res,200,manualForwarding.routes.some(r=>r.id===peer)?await manualForwarding.startRoute(peer):await forwarding.start(peer));return;}
@@ -169,7 +179,7 @@ const server=http.createServer(async(req,res)=>{
  }
  if(req.method!=='GET'){json(res,405,{error:'Metodo non disponibile'});return;}
  const vendor=url.pathname.match(/^\/vendor\/pdfjs\/(pdf\.min\.mjs|pdf\.worker\.min\.mjs|(?:standard_fonts|cmaps)\/[A-Za-z0-9_.-]+)$/);if(vendor&&!vendor[1].includes('..')){const bytes=await readFile(path.join(dir,'public','vendor','pdfjs',vendor[1]));res.writeHead(200,{'Content-Type':vendor[1].endsWith('.mjs')?'text/javascript':'application/octet-stream','Cache-Control':'public, max-age=86400'});res.end(bytes);return;}
- const files={'/radio-control.js':'radio-control.js','/radio-control.css':'radio-control.css','/terminal.js':'terminal.js','/terminal.css':'terminal.css','/winlink-radio.js':'winlink-radio.js','/winlink-radio.css':'winlink-radio.css','/forwarding.js':'forwarding.js','/forwarding.css':'forwarding.css','/journal.js':'journal.js','/journal.css':'journal.css','/world-land.json':'world-land.json','/monitor.js':'monitor.js','/monitor.css':'monitor.css','/':'index.html','/app.js':'app.js','/enhancements.js':'enhancements.js','/notifications.js':'notifications.js','/winlink.js':'winlink.js','/mission.js':'mission.js','/attachments.js':'attachments.js','/mission.css':'mission.css','/style.css':'style.css','/dark.css':'dark.css'};const file=files[url.pathname];if(!file){json(res,404,{error:'Pagina non trovata'});return;}const bytes=await readFile(path.join(dir,'public',file));res.writeHead(200,{'Content-Type':file.endsWith('.json')?'application/json':file.endsWith('.css')?'text/css; charset=utf-8':file.endsWith('.js')?'text/javascript; charset=utf-8':'text/html; charset=utf-8','Cache-Control':'no-cache'});res.end(bytes);
+ const files={'/sync-progress.js':'sync-progress.js','/sync-progress.css':'sync-progress.css','/radio-control.js':'radio-control.js','/radio-control.css':'radio-control.css','/terminal.js':'terminal.js','/terminal.css':'terminal.css','/winlink-radio.js':'winlink-radio.js','/winlink-radio.css':'winlink-radio.css','/forwarding.js':'forwarding.js','/forwarding.css':'forwarding.css','/journal.js':'journal.js','/journal.css':'journal.css','/world-land.json':'world-land.json','/monitor.js':'monitor.js','/monitor.css':'monitor.css','/':'index.html','/app.js':'app.js','/enhancements.js':'enhancements.js','/notifications.js':'notifications.js','/winlink.js':'winlink.js','/mission.js':'mission.js','/attachments.js':'attachments.js','/mission.css':'mission.css','/style.css':'style.css','/dark.css':'dark.css'};const file=files[url.pathname];if(!file){json(res,404,{error:'Pagina non trovata'});return;}const bytes=await readFile(path.join(dir,'public',file));res.writeHead(200,{'Content-Type':file.endsWith('.json')?'application/json':file.endsWith('.css')?'text/css; charset=utf-8':file.endsWith('.js')?'text/javascript; charset=utf-8':'text/html; charset=utf-8','Cache-Control':'no-cache'});res.end(bytes);
  }catch(e){json(res,502,{error:e.message||'BPQ temporaneamente non disponibile'});}
 });
 server.listen(port,'0.0.0.0',()=>console.log(`BPQ Console: http://127.0.0.1:${port}`));

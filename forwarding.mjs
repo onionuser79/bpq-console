@@ -3,7 +3,7 @@ import path from 'node:path';
 import {parseBbsLog} from './journal.mjs';
 
 const lines=value=>String(value||'').split(/[|\r\n]+/).map(s=>s.trim()).filter(Boolean);
-export function safeScript(value){return lines(value).map(l=>/^(?:RMS|CMS|ATTACH\s+\d+|RADIO\s+[\d.]+\s+[A-Z0-9 -]+|PAUSE\s+\d+|OVERRIDEBUSY|INTERLOCK\s+\d+|TIMES\s+[\d-]+|ELSE|C(?:ONNECT)?\s+(?:\d+\s+)?[A-Z0-9:-]+|MSGTYPES\s+[A-Z0-9]+)$/i.test(l)?l:'[Comando riservato o non visualizzabile]');}
+export function safeScript(value){return lines(value).map(l=>/^(?:RMS|CMS|ATTACH\s+\d+|RADIO\s+[\d.]+\s+[A-Z0-9 -]+|PAUSE\s+\d+|OVERRIDEBUSY|INTERLOCK\s+\d+|TIMES\s+[\d-]+|ELSE|C(?:ONNECT)?\s+(?:\d+\s+)?!?[A-Z0-9:-]+|MSGTYPES\s+[A-Z0-9]+)$/i.test(l)?l:'[Comando riservato o non visualizzabile]');}
 export function parseForwarding(text,ports=[]){
  const section=text.split(/BBSForwarding\s*:\s*\{/)[1]?.split(/\nBBSUsers\s*:/)[0]||'';const profiles=[];
  for(const m of section.matchAll(/\b([A-Z0-9-]+)\s*:\s*\{([^{}]*)\}/g)){
@@ -56,7 +56,7 @@ export class Forwarding{
   const p=(await this.profiles()).find(p=>p.call===peer);if(!p?.configured)throw new Error('Profilo di forwarding non configurato');
   if(Date.now()-(this.requested.get(peer)||0)<30000)throw new Error('Sincronizzazione già richiesta: attendi 30 secondi');
   const last=forwardingHistory(await this.logs().catch(()=>''),peer)[0];if(last&&!last.endedAt&&['calling','connected'].includes(last.status))throw new Error('Forwarding già in corso per questo partner');
-  const radio=this.radio();if(p.transport==='Radio'&&radio?.txSuspended)throw Error('Trasmissioni radio sospese dalla console');if(p.transport==='Radio'&&(radio?.active||radio?.connecting))throw new Error('Modem occupato da una connessione: riprova al termine');
+  const radio=this.radio();if(p.transport==='Radio'&&(radio?.txSuspended||radio?.portsPaused?.[p.port]))throw Error('Trasmissioni radio sospese dalla console');if(p.transport==='Radio'&&(radio?.active||radio?.connecting))throw new Error('Modem occupato da una connessione: riprova al termine');
   const key=await this.context();await this.bpq('/Mail/FwdDetails?'+key,{method:'POST',body:peer});signal?.throwIfAborted();await this.bpq('/Mail/FWDSave?'+key,{method:'POST',body:'StartForward'});
   this.requested.set(peer,Date.now());this.cached=null;return {ok:true,peer,requestedAt:new Date().toISOString()};
  });}

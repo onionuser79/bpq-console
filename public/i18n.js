@@ -374,6 +374,7 @@ Richiesta inviata…|Request sent…
 Avvia manualmente|Start manually
 Sincronizza ora|Sync now
 Modem impegnato|Modem busy
+Trasmissioni sospese|Transmissions paused
 Nessun partner di forwarding configurato in BPQ.|No forwarding partners configured in BPQ.
 Regole di inoltro|Forwarding rules
 Esclusi: solo posta personale|Excluded: personal mail only
@@ -624,7 +625,74 @@ Gli allegati in uscita sono disponibili per le email Winlink|Outgoing attachment
 BPQ ha salvato il messaggio ma gli allegati non corrispondono. Controlla la coda prima di riprovare.|BPQ saved the message but the attachments do not match. Check the queue before retrying.`;
  const sizeCopy='Testo e allegati superano 80 KB complessivi|Message text and attachments exceed 80 KB total\nMessaggio troppo grande per il server HTTP BPQ|Message too large for the BPQ HTTP server';
  const deleteCopy='Sessione amministrativa BPQ non disponibile|BPQ admin session unavailable\nBPQ non ha confermato il messaggio da cancellare|BPQ did not confirm the message selected for deletion\nMetadati BPQ non verificabili: cancellazione interrotta|BPQ metadata could not be verified: deletion stopped\nMessaggio non valido|Invalid message\nBPQ non autorizza la cancellazione: verifica i permessi sysop della BBS|BPQ denied deletion: check the BBS sysop permissions\nBPQ non ha risposto in tempo. Aggiorna l’elenco prima di riprovare.|BPQ did not respond in time. Refresh the list before retrying.';
- const dictionary=new Map((entries.trim()+'\n'+uploadCopy+'\n'+sizeCopy+'\n'+deleteCopy).split('\n').map(line=>line.split('|')));
+ const portCopy=`PORTE RADIO|RADIO PORTS
+Porte radio|Radio ports
+Sospendi tutte le TX|Pause all TX
+Riprendi tutte le TX|Resume all TX
+Ferma porta|Stop port
+Avvia porta|Start port
+PORTA FERMA|PORT STOPPED
+Frequenze|Frequencies
+Frequenze di ascolto|Listening frequencies
+＋ Frequenza|＋ Frequency
+Frequenza MHz|Frequency MHz
+Secondi|Seconds
+In scansione|Scan enabled
+Rimuovi frequenza|Remove frequency
+Tutte le trasmissioni sono sospese|All transmissions are paused
+Porta ferma|Port stopped
+Trasmissioni della porta sospese|Port transmissions paused
+Ascolto sulla frequenza selezionata|Listening on the selected frequency
+Controllo porta non disponibile|Port control unavailable
+Statistiche frame BPQ|BPQ frame statistics
+FRAME AX.25|AX.25 FRAMES
+TX / RX · contatori BPQ|TX / RX · BPQ counters
+Contatore BPQ|BPQ counter
+TIMEOUT L2|L2 TIMEOUTS
+CPU MODEM|MODEM CPU
+● Frequenza fissa|● Fixed frequency
+● Porta ferma|● Port stopped
+Configura da 1 a 12 frequenze|Configure 1 to 12 frequencies
+Frequenza, intervallo o selezione non validi|Invalid frequency, dwell or selection
+Stato porta non valido|Invalid port state
+Mantieni almeno una frequenza selezionata|Keep at least one frequency selected`;
+ const aprsCopy=`Ascolto e inoltro, porta per porta.|Listening and forwarding, port by port.
+Salva e applica|Save and apply
+Stazione|Station
+Nominativo APRS|APRS callsign
+Beacon · minuti|Beacon · minutes
+Latitudine APRS|APRS latitude
+Longitudine APRS|APRS longitude
+Simbolo|Symbol
+Tabella simboli|Symbol table
+Messaggio di stato|Status message
+Abilitato|Enabled
+Server|Server
+Porta TCP|TCP port
+Passcode APRS-IS|APRS-IS passcode
+Filtro APRS-IS|APRS-IS filter
+Pubblica il beacon su Internet|Publish beacon to the Internet
+Passcode salvato in BPQ|Passcode saved in BPQ
+Per inoltrare i pacchetti ricevuti a Internet serve il passcode APRS-IS.|An APRS-IS passcode is required to forward received packets to the Internet.
+I messaggi da Internet alla radio sono un flusso separato dalla ripetizione dei pacchetti radio.|Internet-to-radio messages are separate from radio packet repeating.
+Porte APRS|APRS ports
+Porta / frequenza|Port / frequency
+Ascolto|Listen
+Radio → Internet|Radio → Internet
+Ripeti via radio|Repeat over radio
+Messaggi Internet → radio|Internet → radio messages
+Beacon radio|Radio beacon
+Percorso|Path
+La frequenza APRS selezionata diventa la frequenza di ascolto della porta. I sync manuali mantengono la priorità e al termine ripristinano l’ascolto.|The selected APRS frequency becomes the port listening frequency. Manual syncs take priority and restore listening afterward.
+Le ritrasmissioni radio seguono il percorso APRS e la soppressione dei duplicati gestiti da BPQ.|Radio retransmissions follow the APRS path and BPQ duplicate suppression.
+Nessuna porta packet con controllo di frequenza disponibile.|No packet port with frequency control is available.
+Applicazione della configurazione APRS…|Applying APRS configuration…
+Configurazione APRS applicata · backup salvato|APRS configuration applied · backup saved
+Configurazione APRS applicata|APRS configuration applied
+Configurato · lascia vuoto per mantenerlo|Configured · leave blank to keep it
+Non configurato|Not configured
+Stazione / APRS|Station / APRS`;
+ const dictionary=new Map((entries.trim()+'\n'+uploadCopy+'\n'+sizeCopy+'\n'+deleteCopy+'\n'+portCopy+'\n'+aprsCopy).split('\n').map(line=>line.split('|')));
  function resolveLanguage(preference=null,languages=[]){
   if(preference==='it'||preference==='en')return preference;
   // The first browser language is the user's preferred UI language; English is the fallback.

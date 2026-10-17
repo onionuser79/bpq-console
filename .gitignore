@@ -26,4 +26,5 @@ winlink-gateways.cache.json*
 winlink-radio.session.json*
 manual-forwarding.session.json*
 propagation.config.json*
+aprs-activity.cache.json*
 voacap-cache/

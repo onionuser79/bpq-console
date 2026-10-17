@@ -6,7 +6,7 @@ async function wlLoad(fresh=false){
  if(!csrf)return;if(fresh)wlRefreshVersion++;
  if(wlLoadTask){if(!fresh)return wlLoadTask;await wlLoadTask;return wlLoad();}
  const version=wlRefreshVersion,call=station.call;
- const task=(async()=>{try{const data=await api('/winlink');if(version!==wlRefreshVersion||!csrf||station.call!==call)return;wlData=data;$('#wl-sync-state').textContent=data.sync.text;$('#wl-sync-state').className='wl-state '+data.sync.state;$('#wl-sync-time').textContent=data.sync.at?logTime(data.sync.at)+' · '+mailTimezone():'';wlRender();}catch(e){if(version===wlRefreshVersion)$('#wl-sync-state').textContent=e.message;}})();
+ const task=(async()=>{try{const data=await api('/winlink');if(version!==wlRefreshVersion||!csrf||station.call!==call)return;data.messages=data.messages.filter(m=>!deletedMessageIds.has(m.id));wlData=data;$('#wl-sync-state').textContent=data.sync.text;$('#wl-sync-state').className='wl-state '+data.sync.state;$('#wl-sync-time').textContent=data.sync.at?logTime(data.sync.at)+' · '+mailTimezone():'';wlRender();}catch(e){if(version===wlRefreshVersion)$('#wl-sync-state').textContent=e.message;}})();
  wlLoadTask=task;try{await task;}finally{if(wlLoadTask===task)wlLoadTask=null;}
 }
 
@@ -19,7 +19,17 @@ $('#wl-compose').onclick=()=>wlNew();$('#compose').addEventListener('close',()=>
 $('#compose-form').addEventListener('submit',e=>{if(!wlCompose)return;const field=e.target.elements.to;let address=field.value.trim().replace(/^RMS[/:]/i,'');if(!address.includes('@'))address+='@WINLINK.ORG';if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)){e.preventDefault();e.stopImmediatePropagation();$('#compose-error').textContent='Inserisci un nominativo Winlink o un indirizzo email valido';return;}field.value='RMS/'+address;e.target.elements.type.value='P';},true);
 $('#wl-sync').onclick=async()=>{const b=$('#wl-sync');b.disabled=true;try{await window.bpqSync.start({kind:'winlink-internet'});$('#wl-sync-state').textContent='Sincronizzazione richiesta…';setTimeout(wlLoad,1500);setTimeout(async()=>{await wlLoad();await loadMessages()},5000);}catch(e){toast(e.message)}finally{setTimeout(()=>b.disabled=false,10000)}};
 setInterval(()=>{if(csrf&&page==='winlink')wlLoad()},5000);
-const deleteDialog=document.createElement('dialog');deleteDialog.innerHTML='<h2>Eliminare il messaggio?</h2><p id="delete-subject" class="delete-subject"></p><p class="delete-note">Verrà rimosso dalla BBS locale di BPQ. Una email già inviata non può essere richiamata.</p><footer><button id="delete-cancel" class="secondary">Annulla</button><button id="delete-confirm" class="danger">Elimina messaggio</button></footer>';document.body.append(deleteDialog);let deleteId=null;
-function askDelete(id,subject){deleteId=id;$('#delete-subject').textContent='#'+id+' · '+subject;deleteDialog.showModal()}
-$('#delete-cancel').onclick=()=>deleteDialog.close();$('#delete-confirm').onclick=async()=>{const b=$('#delete-confirm');b.disabled=true;try{await api('/messages/'+deleteId+'/delete',{method:'POST',body:'{}'});deleteDialog.close();if(selected===deleteId){selected=null;$('#reader').innerHTML='<div class="reader-empty"><h2>Messaggio eliminato</h2></div>'}if(wlSelected===deleteId){wlSelected=null;wlGeneration++;$('#wl-reader').innerHTML='<div class="reader-empty"><h2>Email eliminata</h2></div>'}await loadMessages();await wlLoad(true);loadDashboard();toast('Messaggio #'+deleteId+' eliminato da BPQ');}catch(e){toast(e.message)}finally{b.disabled=false}};
+const deleteDialog=document.createElement('dialog');deleteDialog.innerHTML='<h2>Eliminare il messaggio?</h2><p id="delete-subject" class="delete-subject"></p><p class="delete-note">Verrà rimosso dalla BBS locale di BPQ. Una email già inviata non può essere richiamata.</p><p id="delete-error" class="error" role="alert" hidden></p><footer><button id="delete-cancel" class="secondary">Annulla</button><button id="delete-confirm" class="danger">Elimina messaggio</button></footer>';document.body.append(deleteDialog);let deleteId=null,deleting=false;
+function askDelete(id,subject){if(deleting)return;deleteId=id;$('#delete-error').hidden=true;$('#delete-error').textContent='';$('#delete-subject').textContent='#'+id+' · '+subject;deleteDialog.showModal()}
+$('#delete-cancel').onclick=()=>{if(!deleting)deleteDialog.close();};deleteDialog.addEventListener('cancel',e=>{if(deleting)e.preventDefault();});
+$('#delete-confirm').onclick=async()=>{
+ if(deleting||!deleteId)return;const id=deleteId,b=$('#delete-confirm');deleting=true;b.disabled=true;b.textContent='Eliminazione…';$('#delete-cancel').disabled=true;$('#delete-error').hidden=true;
+ try{await api('/messages/'+id+'/delete',{method:'POST',body:'{}',signal:AbortSignal.timeout(30000)});
+  deletedMessageIds.add(id);allMessages=allMessages.filter(m=>m.id!==id);if(wlData)wlData.messages=wlData.messages.filter(m=>m.id!==id);wlRefreshVersion++;
+  deleteDialog.close();if(selected===id){selected=null;loadGeneration++;$('#reader').innerHTML='<div class="reader-empty"><h2>Messaggio eliminato</h2></div>';}if(wlSelected===id){wlSelected=null;wlGeneration++;$('#wl-reader').innerHTML='<div class="reader-empty"><h2>Email eliminata</h2></div>';}
+  renderMessages();wlRender();toast('Messaggio #'+id+' eliminato da BPQ');loadMessages();wlLoad(true);loadDashboard();
+ }catch(e){$('#delete-error').hidden=false;$('#delete-error').textContent=e.name==='TimeoutError'?'BPQ non ha risposto in tempo. Aggiorna l’elenco prima di riprovare.':e.message;}
+ finally{deleting=false;b.disabled=false;b.textContent='Elimina messaggio';$('#delete-cancel').disabled=false;}
+};
+
 const wlOldRead=readMessage;readMessage=async function(id){await wlOldRead(id);if(selected!==id)return;const footer=$('#reader .reader-footer');if(!footer)return;const b=document.createElement('button');b.className='danger';b.textContent='Elimina';b.onclick=()=>askDelete(id,allMessages.find(m=>m.id===id)?.subject||'Messaggio');footer.append(b);};

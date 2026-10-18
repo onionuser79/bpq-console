@@ -6,7 +6,7 @@ async function wlLoad(fresh=false){
  if(!csrf)return;if(fresh)wlRefreshVersion++;
  if(wlLoadTask){if(!fresh)return wlLoadTask;await wlLoadTask;return wlLoad();}
  const version=wlRefreshVersion,call=station.call;
- const task=(async()=>{try{const data=await api('/winlink');if(version!==wlRefreshVersion||!csrf||station.call!==call)return;data.messages=data.messages.filter(m=>!deletedMessageIds.has(m.id));wlData=data;$('#wl-sync-state').textContent=data.sync.text;$('#wl-sync-state').className='wl-state '+data.sync.state;$('#wl-sync-time').textContent=data.sync.at?logTime(data.sync.at)+' · '+mailTimezone():'';wlRender();}catch(e){if(version===wlRefreshVersion)$('#wl-sync-state').textContent=e.message;}})();
+ const task=(async()=>{try{const data=await api('/winlink',{busy:fresh||!wlData});if(version!==wlRefreshVersion||!csrf||station.call!==call)return;data.messages=data.messages.filter(m=>!deletedMessageIds.has(m.id));wlData=data;$('#wl-sync-state').textContent=data.sync.text;$('#wl-sync-state').className='wl-state '+data.sync.state;$('#wl-sync-time').textContent=data.sync.at?logTime(data.sync.at)+' · '+mailTimezone():'';wlRender();}catch(e){if(version===wlRefreshVersion)$('#wl-sync-state').textContent=e.message;}})();
  wlLoadTask=task;try{await task;}finally{if(wlLoadTask===task)wlLoadTask=null;}
 }
 

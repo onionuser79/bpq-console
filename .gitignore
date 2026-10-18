@@ -28,3 +28,6 @@ manual-forwarding.session.json*
 propagation.config.json*
 aprs-activity.cache.json*
 voacap-cache/
+forwarding-schedule.state.json*
+
+message-read-state.json*

@@ -259,3 +259,17 @@ APRS frequency controls are exposed for packet controllers explicitly advertisin
 Enabling APRS listening selects that port's APRS frequency as its fixed listening channel. Manual Winlink/BBS reservations temporarily override it, then restore the port's listening selection. Disabling APRS routing does not power down the radio; listening channels remain manageable from Overview. Native APRS digipeating handles paths, hop limits and duplicates. Broad geographic APRS-IS → RF forwarding is not enabled by this page.
 
 APRS RX monitoring can optionally use a receive-only TCP KISS endpoint that explicitly supports multiple clients: set aprsKissMonitor to an array of objects with port (BPQ port number), host and tcpPort in console.config.json. This connection never sends data or commands. Do not enable it on a single-client TNC. Radio TX still comes from the BPQ monitor; historical native station entries are not counted as received packets.
+
+### Scheduled packet forwarding
+
+Optional `forwardingSchedules` in the private `console.config.json` schedules an existing `manualForwardingRoutes` entry, for example:
+
+```json
+"forwardingSchedules": [
+  { "route": "N0TEST-VHF", "enabled": true, "intervalSeconds": 3600 }
+]
+```
+
+The Console server must remain running. Hourly calls start on hour boundaries, independently of the browser. The scheduler uses the same radio reservation, BBS queue, routing rules and recovery as a manual call. It does not edit listening channels: after completion, failure or cancellation, the packet adapter releases the temporary frequency and resumes the current listening/APRS selection. TX suspension, active radio links and BBS sessions still block calls; a blocked attempt is skipped until the next boundary. Persisted schedule state prevents replay after a server restart. Disable the native HF forwarding timer for that partner when replacing it with a packet schedule, to avoid competing calls. The Forwarding table shows the interval and next attempt.
+
+An optional schedule hours object, for example { "timeZone": "Europe/Rome", "start": 7, "end": 24 }, limits attempts to local operating hours. The next attempt skips closed hours and follows daylight-saving changes. Hardware power scheduling is provided by the local station adapter; the generic installer does not create power-off tasks.

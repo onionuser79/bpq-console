@@ -107,6 +107,8 @@ Connessione assente|No connection
 Inviato|Sent
 Ricevuto|Received
 Non letto|Unread
+Elaborazione BPQ|BPQ processing
+Connessione a BPQ|Connecting to BPQ
 Letto|Read
 (Senza oggetto)|(No subject)
 Inoltrato|Forwarded

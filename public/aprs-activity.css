@@ -24,3 +24,24 @@
 
 .aprs-traffic-card>footer summary{cursor:pointer;width:fit-content;color:#a9bfd6;font-size:12px}.aprs-traffic-card>footer p{margin-top:8px;line-height:1.65}
 .aprs-map-card .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) saturate(.4) brightness(.9) contrast(.85)}
+
+/* APRS icons use local high-resolution sprites; transport remains a separate rim. */
+.aprs-station-icon{display:grid;place-items:center;background:#edf1ed;border:2px solid #6fd4b1;border-radius:8px;box-shadow:0 2px 7px #0008}
+.aprs-station-icon.internet{border-color:#81b9f4}
+.aprs-symbol-image{position:relative;display:inline-block;width:24px;height:24px;flex:0 0 24px;background-size:384px 144px;background-repeat:no-repeat;vertical-align:middle}
+.aprs-symbol-image.aprs-symbol-primary{background-image:url('/vendor/aprs-symbols/primary.png')}
+.aprs-symbol-image.aprs-symbol-alternate{background-image:url('/vendor/aprs-symbols/alternate.png')}
+.aprs-symbol-overlay{position:absolute;inset:0;display:grid;place-items:center;font:900 15px/1 Arial,sans-serif;color:#111;text-shadow:1px 0 #fff,-1px 0 #fff,0 1px #fff,0 -1px #fff}
+.aprs-symbol-unknown{display:inline-grid;place-items:center;width:24px;height:24px;color:#647373;font:700 17px/1 sans-serif}
+.aprs-list-symbol{display:inline-grid;place-items:center;background:#edf1ed;border-radius:5px;flex:0 0 28px;height:28px;margin-right:7px}
+.aprs-symbol-detail{font-size:11px;color:var(--muted,#99aaa5);line-height:1.5}
+.aprs-symbol-detail code{color:inherit;font-size:11px}
+
+.aprs-received-station>span{justify-content:flex-start;gap:7px}.aprs-received-station>span>b{flex:1}.aprs-list-symbol{margin-right:0}.aprs-station-icon.own{border-color:#efcf89;box-shadow:0 0 0 3px #efcf8930,0 2px 7px #0008}
+
+.aprs-symbol-col-0{background-position-x:0px}.aprs-symbol-col-1{background-position-x:-24px}.aprs-symbol-col-2{background-position-x:-48px}.aprs-symbol-col-3{background-position-x:-72px}.aprs-symbol-col-4{background-position-x:-96px}.aprs-symbol-col-5{background-position-x:-120px}.aprs-symbol-col-6{background-position-x:-144px}.aprs-symbol-col-7{background-position-x:-168px}.aprs-symbol-col-8{background-position-x:-192px}.aprs-symbol-col-9{background-position-x:-216px}.aprs-symbol-col-10{background-position-x:-240px}.aprs-symbol-col-11{background-position-x:-264px}.aprs-symbol-col-12{background-position-x:-288px}.aprs-symbol-col-13{background-position-x:-312px}.aprs-symbol-col-14{background-position-x:-336px}.aprs-symbol-col-15{background-position-x:-360px}
+.aprs-symbol-row-0{background-position-y:0px}.aprs-symbol-row-1{background-position-y:-24px}.aprs-symbol-row-2{background-position-y:-48px}.aprs-symbol-row-3{background-position-y:-72px}.aprs-symbol-row-4{background-position-y:-96px}.aprs-symbol-row-5{background-position-y:-120px}
+
+.aprs-map-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}.aprs-map-actions .secondary{white-space:nowrap}@media(max-width:650px){.aprs-map-actions{width:100%;justify-content:flex-start}.aprs-map-actions .secondary{flex:1}}
+
+.aprs-map-actions .secondary[aria-pressed=true]{border-color:#88c7b1;background:#8acbb018;color:#c8ebdf}

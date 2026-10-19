@@ -4,6 +4,12 @@
  const entries=`
 Dal|Since
 Dettagli del registro|Log details
+Zona locale · 30 km|Local area · 30 km
+Inquadra il gruppo più denso, ignorando le stazioni isolate|Fit the densest group, excluding isolated stations
+Inquadra un raggio di 30 km dalla tua stazione|Show a 30 km radius around your station
+Posizione della tua stazione non disponibile|Your station position is unavailable
+Simbolo non disponibile|Symbol unavailable
+Sovrapposizione|Overlay
 Commenta|Comment
 Pubblica un commento come bollettino|Post a comment as a bulletin
 Rispondi all’autore con un messaggio personale|Reply privately to the author

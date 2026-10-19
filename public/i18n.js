@@ -8,6 +8,24 @@ Zona locale · 30 km|Local area · 30 km
 Inquadra il gruppo più denso, ignorando le stazioni isolate|Fit the densest group, excluding isolated stations
 Inquadra un raggio di 30 km dalla tua stazione|Show a 30 km radius around your station
 Posizione della tua stazione non disponibile|Your station position is unavailable
+Questa sezione è aperta in una finestra separata.|This section is open in a separate window.
+Sezione riportata nel pannello|Section returned to the dashboard
+Puoi chiudere questa finestra.|You can close this window.
+Mostra finestra|Show window
+Riporta qui|Bring back here
+Consenti le finestre popup per aprire la sezione separata.|Allow popups to open the detached section.
+Fosfori|Phosphor
+Stile del terminale|Terminal theme
+Stacca|Detach
+Torna al pannello|Back to dashboard
+Apri il pannello|Open dashboard
+Apri il terminale in una finestra separata|Open the terminal in a separate window
+Consenti le finestre popup per aprire il terminale separato.|Allow popups to open the detached terminal.
+Sessione scaduta. Accedi nuovamente dal pannello.|Session expired. Sign in again from the dashboard.
+Terminale non configurato in BPQ.|Terminal is not configured in BPQ.
+Quota|Altitude
+Posizione APRS|APRS position
+Pacchetto originale|Original packet
 Simbolo non disponibile|Symbol unavailable
 Sovrapposizione|Overlay
 Commenta|Comment

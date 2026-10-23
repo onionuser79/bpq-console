@@ -6,7 +6,7 @@ const source=readFileSync(new URL('./public/detach.js',import.meta.url),'utf8');
 function harness(search='',shared=new Map()){
  const docEvents={},events={},sections={},calls=[];let serial=0,tick,popup;
  function element(){const children=new Map();return {hidden:false,dataset:{},textContent:'',className:'',innerHTML:'',classes:new Set(),
-  classList:{toggle(name,on){this.owner.classes[on?'add':'delete'](name);}},append(child){this.child=child;},
+  setAttribute(name,value){this[name]=value;},classList:{toggle(name,on){this.owner.classes[on?'add':'delete'](name);}},append(child){this.child=child;},
   querySelector(selector){if(selector==='.detached-placeholder')return this.child||null;if(!children.has(selector))children.set(selector,element());return children.get(selector);},
   querySelectorAll(){return [this.querySelector('first'),this.querySelector('second')];}};}
  for(const id of ['terminal','aprs','monitor','chat']){sections[id]=element();sections[id].classList.owner=sections[id];}

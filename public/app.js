@@ -47,8 +47,9 @@ function applyStation(user){
  $('.compose-help').textContent='Il messaggio sarà salvato nella BBS. L’inoltro segue i profili BPQ.';
 
  $('.wl-account').textContent=station.call.replace(/-\d+$/,'')+'@winlink.org';
- $('.chat-empty h2').textContent=station.apps.find(a=>a.command==='CHAT')?.alias||'Chat BPQ';
- $('.chat-empty p').textContent='Connettiti come '+station.call+' per partecipare alla chat.';
+ const chatHeading=$('.chat-empty h2'),chatHint=$('.chat-empty p');
+ if(chatHeading)chatHeading.textContent=station.apps.find(a=>a.command==='CHAT')?.alias||'Chat BPQ';
+ if(chatHint)chatHint.textContent='Connettiti come '+station.call+' per partecipare alla chat.';
  for(const feature of ['bbs','chat','winlink','monitor']){const button=$('nav [data-page="'+feature+'"]');if(button)button.hidden=!station.features[feature];}
  $$('.services-card .service-call').forEach((el,i)=>el.textContent=(station.apps.find(a=>a.command===['BBS','CHAT','RMS'][i])?.call||(i===3?station.nodeCall:'Non configurato')));
  $('.services-card .muted').textContent=station.call;

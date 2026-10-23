@@ -46,6 +46,6 @@ export class WinlinkRadio{
   if(streams.length||(!h?.endedAt&&age<45000)){await this.persist();return;}
   const current=await this.currentProfile();if(profilePayload(current)!==profilePayload(j.temporary)&&profilePayload(current)!==profilePayload(j.original)){j.state='conflict';j.error='Il profilo RMS è stato modificato durante la sessione: ripristino automatico sospeso';await this.persist();return;}
   if(profilePayload(current)!==profilePayload(j.original))await this.saveNative(j.original);
-  await releasePacketSlot(this);j.restoring=false;j.endedAt=h?.endedAt||new Date().toISOString();j.state=h?.status||'failed';if(!h)j.error='BPQ non ha registrato l’avvio della sessione';this.fwd.lockedPeers.delete(j.peer);await this.persist();
+  await releasePacketSlot(this);j.restoring=false;j.endedAt=h?.endedAt||new Date().toISOString();j.state=h?.status||'failed';if(!h&&!j.error)j.error='BPQ non ha registrato l’avvio della sessione';this.fwd.lockedPeers.delete(j.peer);await this.persist();
  });}catch{this.job.error='Ripristino del profilo RMS in attesa: BPQ non disponibile';}finally{this.busy=false;}}
 }

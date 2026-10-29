@@ -31,3 +31,7 @@ voacap-cache/
 forwarding-schedule.state.json*
 
 message-read-state.json*
+
+# Python integration caches
+__pycache__/
+*.pyc

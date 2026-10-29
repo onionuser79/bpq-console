@@ -10,6 +10,9 @@ test('wrapped node lists stay out of chat, including seven character aliases and
    chat.line('TSVCHAT KTCHAT NPRCHT CAMCHT TVLCHT UTHCHT KYCHAT JTQSO OCGCHT GYBCHT');
    chat.line('Nodes via DM4CHT(5) - DM4CHT CHTMI');
    chat.line('TSVCHAT');
+   chat.line('PBOCHT LNZCHT ONBBS ZTMCHT XTCCHT GYBCHT AGMCHT $RSACHAT LSECHT BSACHT');
+   chat.line('$RSACHAT LSECHT BSACHT EKGCHT MJACHT #USECH CMNCHT #USWCH');
+   chat.line('$RSACHAT');
    chat.line('IW2OHX : T');
    chat.line('Links Defined:');chat.line('DM4RW-4 Open RTT 1');chat.line('IW2OHX-5 Idle');
   }
@@ -17,5 +20,7 @@ test('wrapped node lists stay out of chat, including seven character aliases and
   assert.equal(chat.links.length,2);
   chat.line('IW2OHX : TSVCHAT KTCHAT NPRCHT');
   assert.equal(chat.events.at(-1).text,'TSVCHAT KTCHAT NPRCHT');
+  chat.line('IW2OHX : $RSACHAT #USECH');
+  assert.equal(chat.events.at(-1).text,'$RSACHAT #USECH');
  }finally{clearInterval(chat.timer);}
 });

@@ -8,6 +8,8 @@ export function parseForwarding(text,ports=[]){
  const section=text.split(/BBSForwarding\s*:\s*\{/)[1]?.split(/\nBBSUsers\s*:/)[0]||'';const profiles=[];
  for(const m of section.matchAll(/\b([A-Z0-9-]+)\s*:\s*\{([^{}]*)\}/g)){
   const fields={};for(const f of m[2].matchAll(/\b(\w+)\s*=\s*(?:"([^"\r\n]*)"|(\d+))\s*;/g))fields[f[1]]=f[2]??f[3];
+  // BPQ may persist empty forwarding records for ordinary connected users.
+  if(![fields.ConnectScript,fields.TOCalls,fields.ATCalls,fields.HRoutes,fields.HRoutesP].some(v=>v?.trim())&&fields.Enabled!=='1'&&fields.RequestReverse!=='1')continue;
   const script=fields.ConnectScript||'',port=Number(script.match(/\bATTACH\s+(\d+)/i)?.[1]||script.match(/\bC\s+(\d+)\s/i)?.[1])||null,driver=ports.find(p=>p.id===port)?.driver||'';
   profiles.push({timesLocal:/^\s*Localtime\s*=\s*1\s*;/m.test(text),call:m[1],enabled:fields.Enabled==='1',interval:Number(fields.FwdInterval)||0,reverse:fields.RequestReverse==='1',reverseInterval:Number(fields.RevFWDInterval)||0,immediate:fields.FWDNewImmediately==='1',times:lines(fields.FWDTimes),ha:fields.BBSHA||'',to:lines(fields.TOCalls),at:lines(fields.ATCalls),bulletins:lines(fields.HRoutes),personal:lines(fields.HRoutesP),personalOnly:fields.FWDPersonalsOnly==='1',script:safeScript(script),port,driver,transport:/\b(?:CMS|RMS)\b/i.test(script)||/TELNET/i.test(driver)?'Internet':port&&!/AXIP/i.test(driver)?'Radio':/AXIP/i.test(driver)?'Rete AXIP':'Percorso BPQ',frequency:script.match(/\bRADIO\s+([\d.]+)\s+([A-Z0-9-]+)/i)?.slice(1)||null,configured:Boolean(script.trim())});
  }

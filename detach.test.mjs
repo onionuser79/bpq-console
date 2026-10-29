@@ -3,18 +3,18 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 const source=readFileSync(new URL('./public/detach.js',import.meta.url),'utf8');
-function harness(search='',shared=new Map()){
+function harness(search='',shared=new Map(),options={}){
  const docEvents={},events={},sections={},calls=[];let serial=0,tick,popup;
  function element(){const children=new Map();return {hidden:false,dataset:{},textContent:'',className:'',innerHTML:'',classes:new Set(),
   setAttribute(name,value){this[name]=value;},classList:{toggle(name,on){this.owner.classes[on?'add':'delete'](name);}},append(child){this.child=child;},
   querySelector(selector){if(selector==='.detached-placeholder')return this.child||null;if(!children.has(selector))children.set(selector,element());return children.get(selector);},
   querySelectorAll(){return [this.querySelector('first'),this.querySelector('second')];}};}
  for(const id of ['terminal','aprs','monitor','chat']){sections[id]=element();sections[id].classList.owner=sections[id];}
- const main={hidden:false};const document={body:{append(node){calls.push(['notice',node.className]);}},querySelector:()=>main,readyState:'complete',documentElement:{dataset:{}},getElementById:id=>sections[id],createElement:element,addEventListener:(name,fn)=>docEvents[name]=fn};
+ const main={hidden:false};const document={body:{append(node){calls.push(['notice',node.className]);}},querySelector:()=>main,readyState:'complete',documentElement:{dataset:{}},getElementById:id=>options.late?.includes(id)?null:sections[id],createElement:element,addEventListener:(name,fn)=>docEvents[name]=fn};
  const window={name:'',addEventListener:(name,fn)=>events[name]=fn,focus:()=>calls.push('focus'),close:()=>calls.push('close'),
   open:(...args)=>{calls.push(args);popup={closed:false,focus(){},close(){this.closed=true;}};return popup;}};
  const location={pathname:'/',search,hash:'',assign:url=>calls.push(['assign',url])};
- const context=vm.createContext({window,document,location,URLSearchParams,crypto:{randomUUID:()=>String(++serial)},
+ const context=vm.createContext({window,document,location,URLSearchParams,crypto:options.insecure?{}:{randomUUID:()=>String(++serial)},
   localStorage:{getItem:key=>shared.get(key)||null,setItem:(key,value)=>shared.set(key,value),removeItem:key=>shared.delete(key)},
   Date,Set,Map,BPQI18n:{t:s=>s},toast:text=>calls.push(['toast',text]),navigate:id=>calls.push(['navigate',id]),setInterval:fn=>{tick=fn;}});
  vm.runInContext(source,context);docEvents.DOMContentLoaded();
@@ -49,4 +49,16 @@ test('a dock request stops the detached view even when its browser refuses scrip
  const h=harness('?detached=monitor&window=child');h.docEvents['station-ready']();
  h.events.storage({key:'bpq-detached-command',newValue:JSON.stringify({id:'monitor',action:'dock',at:Date.now()})});
  assert.equal(h.shared.has('bpq-detached:monitor'),false);assert.equal(h.api.shouldPoll('monitor'),false);assert.equal(h.main.hidden,true);assert.ok(h.calls.includes('close'));
+});
+
+test('LAN HTTP without randomUUID supports all detached services',()=>{
+ const h=harness('',new Map(),{insecure:true});
+ for(const id of ['terminal','aprs','monitor','chat'])h.api.open(id);
+ assert.equal(h.calls.filter(c=>Array.isArray(c)&&typeof c[0]==='string'&&c[0].includes('window=')).length,4);
+});
+test('late sections receive controls and courtesy placeholders on the next setup pass',()=>{
+ const options={late:['chat','monitor','aprs']},h=harness('',new Map(),options);
+ assert.equal(h.sections.chat.child,undefined);options.late=[];h.tick();
+ for(const id of ['chat','monitor','aprs'])assert.ok(h.sections[id].child);
+ const placeholder=h.sections.chat.child;h.tick();assert.equal(h.sections.chat.child,placeholder);
 });

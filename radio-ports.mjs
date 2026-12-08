@@ -9,6 +9,8 @@ export function packetChannels(rows){
  });
 }
 export function packetStats(html){const text=plain(html);const value=label=>{const n=text.match(new RegExp(label+'\\s+(\\d+)','i'));return n?Number(n[1]):null;};return {txFrames:value('L2 Frames Sent'),rxFrames:value('L2 Frames Received'),timeouts:value('L2 Timeouts')};}
+// BPQ prints S/N as text ('—', '-8,2'); the UI formats numbers, so never pass text through.
+export function snrValue(text){const n=Number(String(text??'').replace(',','.'));return text!=null&&String(text).trim()!==''&&Number.isFinite(n)?n:null;}
 export class RadioPorts{
  constructor(config,control,bpq,primary){this.config=config;this.control=control;this.bpq=bpq;this.primary=primary;this.history=new Map();this.prior=new Map();this.state=null;this.busy=false;this.chain=Promise.resolve();this.request={revision:null,ports:{}};this.file=config.radioPortsControl?.requestFile;}
  async load(){if(this.file)try{this.request=JSON.parse(await readFile(this.file,'utf8'));}catch{}return this.request;}
@@ -17,7 +19,7 @@ export class RadioPorts{
   await this.load();const global=await this.control.snapshot(),rows=[];
   for(const port of this.config.radioPorts){const descriptor=this.config.radioPortsControl?.ports?.find(p=>p.port===port.id),policy=this.request.ports?.[port.id]||{},isPrimary=port.id===this.config.radio?.id;let telemetry=null,channels=[],fresh=false,error=null;
    try{if(isPrimary){telemetry={...this.primary().current};channels=global.channels;fresh=global.supported;}else if(descriptor?.statusFile){const s=JSON.parse(await readFile(descriptor.statusFile,'utf8'));fresh=Date.now()-Date.parse(s.at)<6000;telemetry={at:Date.parse(s.at),appliedPortRevision:s.appliedPortRevision,available:fresh&&s.pttReady&&s.connections>0,frequency:s.frequency,active:s.ptt||s.sessionActive,ptt:s.ptt,state:s.phase,scan:s.scanning,busy:s.busy,sent:s.txBytes??null,received:s.rxBytes??null,txFrames:s.txFrames??null,rxFrames:s.rxFrames??null,txBps:null,rxBps:null,caller:s.caller??null,called:s.called??null,snr:null,lastSnr:null,cpu:this.primary().current?.cpu??null,varaCpu:null};error=s.error||null;channels=(policy.channels||descriptor.channels||[]).map(r=>({...r,current:Math.abs(Number(s.frequency)-r.frequencyMHz)<.0001}));}
-    else{const html=await this.bpq('/Node/Port?'+port.id);telemetry={...parseRadio(html),available:/TNC State|Connected to|Frequency/i.test(plain(html)),at:Date.now()};}
+    else{const html=await this.bpq('/Node/Port?'+port.id),radio=parseRadio(html),snr=snrValue(radio.snr);telemetry={...radio,snr,lastSnr:snr,available:/TNC State|Connected to|Frequency/i.test(plain(html)),at:Date.now()};}
     const stats=packetStats(await this.bpq('/Node/PortStats?'+port.id+'&'+encodeURIComponent(port.driver)).catch(()=>''));Object.assign(telemetry,stats);
    }catch(e){error=e.code==='ENOENT'?'Controller non disponibile':e.message;telemetry={at:Date.now(),available:false};}
    const now=Date.now(),prior=this.prior.get(port.id),dt=prior?(now-prior.at)/1000:0;

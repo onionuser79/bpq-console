@@ -1,5 +1,11 @@
 # BPQ Console
 
+> **Fork notice:** this is a fork of [**bpq_gui**](https://git.tilaro.net/alberto/bpq_gui) by
+> **Alberto IU2EUG**, the original author of all upstream code. Forked at upstream `bd8e521`
+> (2026-10-29) and maintained by IW2OHX for the IW2OHX-15 BPQ32 station. Upstream remains the
+> reference project — please credit and report general issues there. Changes in this fork are
+> listed in [FORK.md](FORK.md).
+
 A local web dashboard for BPQ32: node status, BBS, Winlink, forwarding, chat, traffic monitor, contact journal and an amber Telnet terminal. Callsigns, aliases, locator and ports come from your station configuration. Node.js backend with no external npm dependencies; HTML/CSS/JavaScript frontend.
 
 ## Interface language

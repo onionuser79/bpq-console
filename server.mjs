@@ -4,7 +4,8 @@ import {deleteNativeMessage} from './delete-message.mjs';
 import {readSubmission,outgoingForm,verifySavedAttachments,uploadLimits} from './mail-upload.mjs';
 import {SyncOperations} from './sync-operations.mjs';
 import {RadioControl} from './radio-control.mjs';
-import {RadioPorts} from './radio-ports.mjs';
+import {RadioPorts,portsSince} from './radio-ports.mjs';
+import {UpstreamQueue} from './upstream-queue.mjs';
 import {AprsSettings} from './aprs-settings.mjs';
 import {reconfigureAprs} from './aprs-native.mjs';
 import {AprsActivity} from './aprs-activity.mjs';
@@ -54,11 +55,16 @@ const varaRate=config.features.vara?new VaraRate(config.varaSyslogPort||18514):n
 let telemetry={current:null,history:[]},telemetryBusy=false,priorTraffic=null,priorCpu=null,varaCpu=null,priorVaraCpu=null;
 function cpuSample(){const totals=os.cpus().reduce((a,c)=>({idle:a.idle+c.times.idle,total:a.total+Object.values(c.times).reduce((x,y)=>x+y,0)}),{idle:0,total:0});const result=priorCpu?Math.max(0,Math.min(100,100*(1-(totals.idle-priorCpu.idle)/(totals.total-priorCpu.total||1)))):null;priorCpu=totals;return result;}
 function varaCpuSample(){execFile('powershell.exe',['-NoProfile','-NonInteractive','-Command',"$p=Get-Process -Name VARA -ErrorAction SilentlyContinue;if($p){$p|ForEach-Object {$_.TotalProcessorTime.TotalMilliseconds}|ConvertTo-Json -Compress}"],{windowsHide:true,timeout:5000},(err,out)=>{try{const value=JSON.parse(out);const ms=Array.isArray(value)?value.reduce((a,b)=>a+b,0):value;const now=Date.now();varaCpu=priorVaraCpu&&ms>=priorVaraCpu.ms?Math.min(100,Math.max(0,(ms-priorVaraCpu.ms)/(now-priorVaraCpu.at)/os.cpus().length*100)):null;priorVaraCpu={ms,at:now};}catch{varaCpu=null;priorVaraCpu=null;}});}
-async function sampleTelemetry(){if(telemetryBusy)return;telemetryBusy=true;try{const html=config.radio?await bpq('/Node/Port?'+config.radio.id):'';const radio=parseRadio(html||'');const now=Date.now();const active=radio.connected&&!/^(Free|Idle)$/i.test(radio.state)&&Boolean(radio.state.trim());const connecting=/connect|call/i.test(radio.state)&&!/connected/i.test(radio.state);const connections=[...plain(html||'').matchAll(/\bCONNECTED ([A-Z0-9]+(?:-\d+)?) ([A-Z0-9]+(?:-\d+)?) (\d+)/g)];const calls=connections.at(-1);const delta=priorTraffic?(now-priorTraffic.at)/1000:0;const txBps=delta&&radio.sent>=priorTraffic.sent?8*(radio.sent-priorTraffic.sent)/delta:0;const rxBps=delta&&radio.received>=priorTraffic.received?8*(radio.received-priorTraffic.received)/delta:0;const sn=Number(String(radio.snr).replace(',','.'));const nativeRate=varaRate?.snapshot(active&&!connecting)||{listening:false,bps:null,tx:null,rx:null};const sample={at:now,available:!!config.radio,active,connecting,nativeRate,varaTxBps:nativeRate.tx,varaRxBps:nativeRate.rx,varaBps:nativeRate.bps,state:radio.state,frequency:radio.frequency,scan:radio.scanning,busy:radio.busy,txBps,rxBps,cpu:cpuSample(),varaCpu,snr:active&&Number.isFinite(sn)?sn:null,lastSnr:Number.isFinite(sn)?sn:null,caller:active&&!connecting&&calls?calls[1]:null,called:active&&!connecting&&calls?calls[2]:null,sent:radio.sent,received:radio.received};priorTraffic={at:now,sent:radio.sent,received:radio.received};telemetry.current=sample;telemetry.history.push(sample);if(telemetry.history.length>180)telemetry.history.shift();}catch(e){telemetry.current={at:Date.now(),available:false,error:'Modem non disponibile',cpu:cpuSample(),varaCpu};priorTraffic=null;}finally{telemetryBusy=false;}}
+async function sampleTelemetry(){if(telemetryBusy)return;telemetryBusy=true;try{const html=config.radio?await bpq('/Node/Port?'+config.radio.id,{background:true}):'';const radio=parseRadio(html||'');const now=Date.now();const active=radio.connected&&!/^(Free|Idle)$/i.test(radio.state)&&Boolean(radio.state.trim());const connecting=/connect|call/i.test(radio.state)&&!/connected/i.test(radio.state);const connections=[...plain(html||'').matchAll(/\bCONNECTED ([A-Z0-9]+(?:-\d+)?) ([A-Z0-9]+(?:-\d+)?) (\d+)/g)];const calls=connections.at(-1);const delta=priorTraffic?(now-priorTraffic.at)/1000:0;const txBps=delta&&radio.sent>=priorTraffic.sent?8*(radio.sent-priorTraffic.sent)/delta:0;const rxBps=delta&&radio.received>=priorTraffic.received?8*(radio.received-priorTraffic.received)/delta:0;const sn=Number(String(radio.snr).replace(',','.'));const nativeRate=varaRate?.snapshot(active&&!connecting)||{listening:false,bps:null,tx:null,rx:null};const sample={at:now,available:!!config.radio,active,connecting,nativeRate,varaTxBps:nativeRate.tx,varaRxBps:nativeRate.rx,varaBps:nativeRate.bps,state:radio.state,frequency:radio.frequency,scan:radio.scanning,busy:radio.busy,txBps,rxBps,cpu:cpuSample(),varaCpu,snr:active&&Number.isFinite(sn)?sn:null,lastSnr:Number.isFinite(sn)?sn:null,caller:active&&!connecting&&calls?calls[1]:null,called:active&&!connecting&&calls?calls[2]:null,sent:radio.sent,received:radio.received};priorTraffic={at:now,sent:radio.sent,received:radio.received};telemetry.current=sample;telemetry.history.push(sample);if(telemetry.history.length>180)telemetry.history.shift();}catch(e){telemetry.current={at:Date.now(),available:false,error:'Modem non disponibile',cpu:cpuSample(),varaCpu};priorTraffic=null;}finally{telemetryBusy=false;}}
 setInterval(sampleTelemetry,2000).unref();if(config.features.vara)setInterval(varaCpuSample,5000).unref();setTimeout(()=>{sampleTelemetry();if(config.features.vara)varaCpuSample()},1000).unref();
-let upstreamQueue=Promise.resolve(), mailKey=null, mailKeyAt=0;
+const upstreamQueue=new UpstreamQueue();let mailKey=null, mailKeyAt=0;
+// Cursors from a previous process must not be merged with this one's samples.
+const epoch=randomBytes(6).toString('hex');
+// Sysop activity: the expensive all-port sampling runs only while someone uses the panel.
+const IDLE_MS=120000;let lastApiAt=0;
 const mailReads=new SingleFlight(),metadataReads=new SingleFlight();
-function bpq(url,options={}){const work=upstreamQueue.then(()=>bpqRequest(url,options));upstreamQueue=work.catch(()=>{});return work;}
+function bpq(url,options={}){return upstreamQueue.run(()=>bpqRequest(url,options),{background:options.background===true});}
+const backgroundBpq=(url,options={})=>bpq(url,{...options,background:true});
 async function bpqRequest(url, options={}) {
  // BPQ's legacy HTTP server is compatible with plain HTTP requests; modern
  // fetch headers can make its local-auth detection fall back to the signon page.
@@ -91,10 +97,12 @@ async function dashboard(){
  return {updatedAt:new Date().toISOString(),radio:val(0)?parseRadio(val(0)):null,routes:val(1)?parseRoutes(val(1)):[],nodes:[...new Set(nodes)],counts:{messages:list.length,bulletins:list.filter(m=>m.type==='B').length,personal:list.filter(m=>m.type==='P').length},recent:list.slice(0,5),activity,sync,cms,errors:jobs.flatMap((r,i)=>r.status==='rejected'?[['Radio','Rete','Nodi','BBS'][i]+': '+r.reason.message]:[])};
 }
 let lastCmsRequest=0;
-const radioPorts=new RadioPorts(config,radioControl,bpq,()=>telemetry);
+const radioPorts=new RadioPorts(config,radioControl,backgroundBpq,()=>telemetry);
+// Port pause/TX policy guards forwarding even before the first sample; load it now.
+await radioPorts.load();
 const aprsSettings=new AprsSettings(config,radioPorts,()=>reconfigureAprs(credentials,config));
-const aprsActivity=new AprsActivity(config,dir,bpq,credentials,aprsSettings);
-setInterval(()=>radioPorts.sample().catch(()=>{}),2500).unref();
+const aprsActivity=new AprsActivity(config,dir,backgroundBpq,credentials,aprsSettings);
+setInterval(()=>{if(Date.now()-lastApiAt<IDLE_MS)radioPorts.sample().catch(()=>{});},2500).unref();
 const forwarding=new Forwarding(config,bpq,()=>({...telemetry.current,txSuspended:radioControl.txSuspended,portSuspended:radioPorts.paused(config.radio?.id),portsPaused:Object.fromEntries(config.radioPorts.map(p=>[p.id,radioPorts.paused(p.id)])),active:radioControl.blocked||radioControl.txSuspended||radioPorts.paused(config.radio?.id)||telemetry.current?.active}));
 const gatewayDirectory=new GatewayDirectory(config,dir);
 const winlinkRadio=new WinlinkRadio(config,dir,forwarding,gatewayDirectory);
@@ -152,7 +160,7 @@ const server=http.createServer(async(req,res)=>{
  attempts.delete(ip);const token=randomBytes(32).toString('hex'),csrf=randomBytes(24).toString('hex');sessions.set(token,{...user,csrf,expires:Date.now()+8*3600000});res.setHeader('Set-Cookie',`alnode=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800`);json(res,200,{...user,csrf});return;
  }
  if(url.pathname.startsWith('/api/')){
- const user=session(req);if(!user){json(res,401,{error:'Accedi con le credenziali BPQ'});return;}
+ const user=session(req);if(!user){json(res,401,{error:'Accedi con le credenziali BPQ'});return;}lastApiAt=Date.now();
  const capability=url.pathname.startsWith('/api/terminal')?'terminal':url.pathname.startsWith('/api/chat')?'chat':url.pathname.startsWith('/api/monitor')?'monitor':url.pathname.startsWith('/api/winlink')?'winlink':url.pathname.startsWith('/api/forwarding')||url.pathname.startsWith('/api/messages')||url.pathname==='/api/sync'?'bbs':null;if(capability&&!config.features[capability]){json(res,409,{error:'Servizio non configurato in BPQ'});return;}
  if(req.method==='POST'&&!equal(req.headers['x-csrf-token']||'',user.csrf)){json(res,403,{error:'Sessione non valida. Ricarica la pagina.'});return;}
  if(url.pathname.startsWith('/api/terminal')){
@@ -191,9 +199,9 @@ const server=http.createServer(async(req,res)=>{
  if(url.pathname==='/api/radio/control'&&req.method==='GET'){json(res,200,await radioControl.snapshot());return;}
  if(url.pathname==='/api/aprs/settings'&&req.method==='GET'){json(res,200,await aprsSettings.snapshot());return;}
  if(url.pathname==='/api/aprs/activity/start'&&req.method==='POST'){json(res,200,await aprsActivity.start());return;}
- if(url.pathname==='/api/aprs/activity'&&req.method==='GET'){await aprsActivity.init;json(res,200,aprsActivity.snapshot());return;}
- if(url.pathname==='/api/aprs/settings'&&req.method==='POST'){json(res,200,await aprsSettings.save(await body(req)));return;}
- if(url.pathname==='/api/radio/ports'&&req.method==='GET'){json(res,200,radioPorts.state||await radioPorts.sample());return;}
+ if(url.pathname==='/api/aprs/activity'&&req.method==='GET'){await aprsActivity.init;json(res,200,{...aprsActivity.snapshot(url.searchParams.get('epoch')===epoch?url.searchParams.get('after'):null),epoch});return;}
+ if(url.pathname==='/api/aprs/settings'&&req.method==='POST'){const data=await body(req);await radioPorts.fresh(5000);json(res,200,await aprsSettings.save(data));return;}
+ if(url.pathname==='/api/radio/ports'&&req.method==='GET'){const state=await radioPorts.fresh(10000);json(res,200,{...portsSince(state,url.searchParams.get('epoch')===epoch?url.searchParams.get('after'):null),epoch});return;}
  const radioPortUpdate=url.pathname.match(/^\/api\/radio\/ports\/(\d+)$/);if(radioPortUpdate&&req.method==='POST'){json(res,200,await radioPorts.update(Number(radioPortUpdate[1]),await body(req)));return;}
  if(url.pathname==='/api/radio/control'&&req.method==='POST'){json(res,200,await radioControl.update(await body(req)));return;}
  if(url.pathname==='/api/telemetry'&&req.method==='GET'){json(res,200,telemetry);return;}

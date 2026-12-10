@@ -10,15 +10,15 @@ export class Chat {
  async connect(){
  if(this.state==='connecting'||this.socket&&!this.socket.destroyed)return this.snapshot();this.state='connecting';
  let credentials;try{credentials=await this.credentials();}catch{this.state='error';throw new Error('Credenziali Telnet BPQ non disponibili');}
- if(this.state!=='connecting')return this.snapshot();this.users=[];this.links=[];this.events=[];this.section='';this.stage=0;this.buffer='';this.decoder=new StringDecoder('utf8');
- const socket=net.createConnection({host:'127.0.0.1',port:this.options.port||8100});this.socket=socket;const telnet=new TelnetText(b=>socket.write(b));socket.setTimeout(15000);
+ if(this.state!=='connecting')return this.snapshot();clearTimeout(this.commandTimer);this.commandTimer=null;this.commandQueue=[];this.lastCommandAt=0;this.lastChatDataAt=0;this.users=[];this.links=[];this.events=[];this.section='';this.stage=0;this.buffer='';this.decoder=new StringDecoder('utf8');
+ const socket=net.createConnection({host:'127.0.0.1',port:this.options.port||8100});this.socket=socket;socket.setNoDelay(true);const telnet=new TelnetText(b=>socket.write(b));socket.setTimeout(15000);
  this.login=new TelnetLogin(socket,credentials,this.options,()=>{if(this.socket!==socket)return;this.stage=3;this.buffer='';this.write('CHAT');});
  socket.on('timeout',()=>{if(this.state!=='online')socket.destroy(new Error('Timeout di accesso chat'));});
  socket.on('error',e=>{if(this.socket!==socket)return;this.state='error';this.event('system','Chat non disponibile: '+e.message)});
  socket.on('close',()=>{if(this.socket!==socket)return;this.login?.close();if(this.state!=='error')this.state='offline';this.event('system','Disconnesso dalla chat')});
  socket.on('data',chunk=>{if(this.socket!==socket)return;const text=this.decoder.write(telnet.read(chunk)).replace(/\x1b\[[0-9;]*m/g,'');
  if(this.stage<3){this.login.read(text);return;}
- this.buffer+=text.replace(/\r\n/g,'\n').replace(/\r/g,'\n');const lines=this.buffer.split('\n');this.buffer=lines.pop();for(const line of lines)this.line(line.trim());});
+ this.lastChatDataAt=Date.now();this.buffer+=text.replace(/\r\n/g,'\n').replace(/\r/g,'\n');const lines=this.buffer.split('\n');this.buffer=lines.pop();for(const line of lines)this.line(line.trim());});
  this.lastAccess=Date.now();return this.snapshot();}
 
  line(line){if(!line)return;if(line.includes('[BPQChatServer-')){this.state='online';this.socket.setTimeout(0);this.event('system','Connesso alla chat come '+this.call);setTimeout(()=>{if(this.state==='online')this.roster()},1000);return;}
@@ -35,9 +35,19 @@ export class Chat {
  if(/^[A-Z0-9-]+ Chat Server|^Type \/h|^Bringing up links|^This may take|^The \/p|^[A-Z0-9]{1,6}:/.test(line))return;
  const message=line.match(/^(?:\d{2}:\d{2}(?::\d{2})?\s+)?(?:<|\[)?([A-Z0-9]*\d[A-Z0-9]*(?:-\d+)?)(?:>|\])?\s*(?:\([^)]*\))?[: ]+(.+)$/);
  this.event(message?'message':'system',message?message[2]:line,message?message[1]:null);}
- write(text){this.socket?.write(text+'\r');}
- roster(){this.lastRoster=Date.now();this.write('/U');setTimeout(()=>{if(this.state==='online')this.write('/T')},500);setTimeout(()=>{if(this.state==='online')this.write('/P')},1000);}
+ write(text){
+  this.commandQueue??=[];this.commandQueue.push(text);this.flushCommands();
+ }
+ flushCommands(){
+  if(this.commandTimer||!this.commandQueue?.length)return;
+  const socket=this.socket;
+  if(!socket||socket.destroyed){this.commandQueue=[];return;}
+  const delay=Math.max(0,1200-(Date.now()-(this.lastCommandAt||0)),500-(Date.now()-(this.lastChatDataAt||0)));
+  if(delay){this.commandTimer=setTimeout(()=>{this.commandTimer=null;if(this.socket===socket)this.flushCommands();else this.commandQueue=[];},delay);this.commandTimer.unref();return;}
+  socket.write(this.commandQueue.shift()+'\r\n');this.lastCommandAt=Date.now();this.flushCommands();
+ }
+ roster(){if(this.commandQueue?.length)return;this.lastRoster=Date.now();this.write('/U');this.write('/T');this.write('/P');}
  send(text,to=''){if(this.state!=='online')throw new Error('Connettiti alla chat prima di scrivere');if(typeof text!=='string'||!text.trim()||text.length>500||/[\r\n\x00-\x1f]/.test(text)||text.trim().startsWith('/'))throw new Error('Scrivi un messaggio su una sola riga, massimo 500 caratteri');if(to&&!/^[A-Z0-9]*\d[A-Z0-9]*(?:-\d+)?$/i.test(to))throw new Error('Nominativo non valido');this.write(to?'/S '+to.toUpperCase()+' '+text:text);this.event('message',text,this.call,to?to.toUpperCase():null);this.lastAccess=Date.now();}
  changeTopic(name){if(this.state!=='online')throw new Error('Chat non connessa');if(!/^[A-Za-z0-9_-]{1,24}$/.test(name))throw new Error('Nome stanza non valido');this.write('/T '+name);this.topic=name;this.event('system','Stanza selezionata: '+name);setTimeout(()=>this.state==='online'&&this.roster(),800);}
- disconnect(){this.login?.close();if(this.socket&&!this.socket.destroyed){this.write('/QUIT');this.socket.end();}this.state='offline';}
+ disconnect(){clearTimeout(this.commandTimer);this.commandTimer=null;this.commandQueue=[];this.login?.close();if(this.socket&&!this.socket.destroyed){this.socket.end('/QUIT\r\n');}this.state='offline';}
 }

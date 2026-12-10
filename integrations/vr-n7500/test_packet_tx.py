@@ -15,6 +15,11 @@ class Tests(unittest.TestCase):
   q=PacketTx();q.add(b'A'*80,0);q.next(0);self.assertIsNone(q.next(1));q.ack(0,1);self.assertIsNone(q.next(21));self.assertEqual(q.dropped,1)
  def test_permanent_error_preserves_pending(self):
   q=PacketTx();q.add(b'A',0);q.add(b'B',0);q.next(0);self.assertEqual(q.ack(5,.1),'dropped');self.assertIn(b'B',q.next(2))
+class ExpiryTests(unittest.TestCase):
+ def test_busy_channel_does_not_keep_expired_packets_blocking_qsy(self):
+  q=PacketTx();q.add(b'A'*80,0);q.add(b'B',1);q.expire(22);self.assertFalse(q);self.assertEqual(q.dropped,2)
+ def test_inflight_fragment_is_not_expired_before_ack(self):
+  q=PacketTx();q.add(b'A'*80,0);q.next(0);q.expire(22);self.assertTrue(q.waiting);q.ack(0,22);q.expire(22);self.assertFalse(q)
 class GateTests(unittest.TestCase):
  def test_unknown_stale_and_recent_busy_never_start(self):
   g=RadioGate();self.assertFalse(g.allows(1));g.update(1,False);self.assertFalse(g.allows(1.1));g.update(1.2,False);self.assertTrue(g.allows(1.31));self.assertFalse(g.allows(2));g.update(2,True);g.update(2.1,False);self.assertFalse(g.allows(2.2))

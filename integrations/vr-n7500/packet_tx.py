@@ -11,6 +11,10 @@ class PacketTx:
   for i,pos in enumerate(range(0,len(packet),50)):
    part=packet[pos:pos+50];parts.append(bytes([i|64|(128 if pos+len(part)==len(packet) else 0)])+part+b'\x00')
   self.pending.append((now,parts));return True
+ def expire(self,now):
+  # Expiration must run even when a busy radio prevents next() from being called.
+  while self.pending and now-self.pending[0][0]>20:self.pending.popleft();self.dropped+=1
+  if self.current is not None and not self.waiting and now-self.current[0]>20:self.current=None;self.index=0;self.dropped+=1
  def next(self,now):
   if self.waiting or now<self.readyAt:return None
   if self.current is None:

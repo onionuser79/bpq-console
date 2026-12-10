@@ -24,3 +24,8 @@ test('wrapped node lists stay out of chat, including seven character aliases and
   assert.equal(chat.events.at(-1).text,'$RSACHAT #USECH');
  }finally{clearInterval(chat.timer);}
 });
+
+test('roster commands wait for replies to settle and disconnect cancels pending commands',async()=>{
+ const chat=new Chat(async()=>({})),sent=[];chat.state='online';chat.socket={destroyed:false,write:s=>sent.push(s),end:s=>sent.push(s)};
+ try{chat.roster();assert.deepEqual(sent,['/U\r\n']);chat.lastChatDataAt=Date.now()+500;await new Promise(r=>setTimeout(r,1300));assert.deepEqual(sent,['/U\r\n','/T\r\n']);chat.disconnect();await new Promise(r=>setTimeout(r,1300));assert.deepEqual(sent,['/U\r\n','/T\r\n','/QUIT\r\n']);}finally{clearInterval(chat.timer);clearTimeout(chat.commandTimer);}
+});

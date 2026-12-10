@@ -5,10 +5,11 @@ import {WinlinkRadio,rawProfile,activeMailStreams} from './winlink-radio.mjs';
 import {safeScript,parseForwarding} from './forwarding.mjs';
 export function manualRoutes(config){
  const ids=new Set();return (config.manualForwardingRoutes||[]).map(route=>{
-  if(!/^[A-Z0-9-]{1,32}$/.test(route.id)||route.id===route.peer||ids.has(route.id)||! /^[A-Z0-9]{1,6}$/.test(route.peer)||! /^[A-Z0-9]{3,7}(?:-\d{1,2})?$/.test(route.connectCall)||!Number.isFinite(route.frequencyMHz)||route.frequencyMHz<1||route.frequencyMHz>500||! /^(USB|LSB|FM|DATA-FM)$/.test(route.mode)||!config.ports.some(p=>p.id===route.port&&!/TELNET|AXIP/i.test(p.driver)))throw Error('Percorso manuale di forwarding non valido');
+  if(!/^[A-Z0-9-]{1,32}$/.test(route.id)||route.id===route.peer||ids.has(route.id)||! /^[A-Z0-9]{1,6}$/.test(route.peer)||! /^[A-Z0-9]{3,7}(?:-\d{1,2})?$/.test(route.connectCall)||!Number.isFinite(route.frequencyMHz)||route.frequencyMHz<1||route.frequencyMHz>500||! /^(USB|LSB|PKTUSB|FM|DATA-FM)$/.test(route.mode)||!config.ports.some(p=>p.id===route.port&&!/TELNET|AXIP/i.test(p.driver)))throw Error('Percorso manuale di forwarding non valido');
   if(route.controller&&(!path.isAbsolute(route.controller.requestFile||'')||!path.isAbsolute(route.controller.statusFile||'')))throw Error('Percorsi del controllo radio non validi');
   const nativeKiss=route.nativeKiss===true&&route.controller?.independent===true&&/KISS/i.test(config.ports.find(p=>p.id===route.port)?.driver||'');
-  ids.add(route.id);return {...route,label:String(route.label||route.id).slice(0,80),script:nativeKiss?`C ${route.port} !${route.connectCall}`:`ATTACH ${route.port}|RADIO ${route.frequencyMHz.toFixed(6)} ${route.mode}|PAUSE 2|C ${route.connectCall}`};
+  if(route.application!==undefined&&(!nativeKiss||! /^[A-Z][A-Z0-9]{0,11}$/.test(route.application)))throw Error('Applicazione del nodo di forwarding non valida');
+  ids.add(route.id);return {...route,label:String(route.label||route.id).slice(0,80),script:nativeKiss?`C ${route.port} !${route.connectCall}${route.application?`|PAUSE 3|${route.application}`:''}`:`ATTACH ${route.port}|RADIO ${route.frequencyMHz.toFixed(6)} ${route.mode}|PAUSE 2|C ${route.connectCall}`};
  });
 }
 export class ManualForwarding extends WinlinkRadio{

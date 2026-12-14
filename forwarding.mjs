@@ -1,4 +1,4 @@
-import {readFile,readdir} from 'node:fs/promises';
+import {readFile,readdir,stat} from 'node:fs/promises';
 import path from 'node:path';
 import {parseBbsLog} from './journal.mjs';
 
@@ -39,13 +39,27 @@ export function forwardingHistory(text,peer,now=Date.now()){
  }
  return parseBbsLog(filtered).map(s=>({startedAt:s.startedAt,endedAt:s.endedAt,connectedAt:s.connectedAt,sent:Math.max(s.sentMessages,confirmed.get(s.startedAt)||0),received:s.receivedMessages,status:s.endedAt?s.status:now-Date.parse(s.startedAt)>30*60000?'unknown':s.connectedAt?'connected':'calling',direction:s.direction,error:s.error||null,complete:s.exchangeComplete||false})).sort((a,b)=>Date.parse(b.startedAt)-Date.parse(a.startedAt)).slice(0,8);
 }
+const PEER_LINE=/^\d{6} \d{2}:\d{2}:\d{2} [|<>?!]([A-Z0-9-]+)\s/;
+export function groupByPeer(text){const peers=new Map();for(const line of text.split(/\r?\n/)){const peer=line.match(PEER_LINE)?.[1];if(!peer)continue;const lines=peers.get(peer);if(lines)lines.push(line);else peers.set(peer,[line]);}return peers;}
 export class Forwarding{
  // Queue counts cost one FwdDetails POST per partner (6-9 s for ~40 partners), so they are
  // kept for queueTtl ms and refreshed in the background; the rest of the page is local files.
- constructor(config,bpq,radio,{backgroundBpq=bpq,queueTtl=60000}={}){this.config=config;this.bpq=bpq;this.backgroundBpq=backgroundBpq;this.queueTtl=queueTtl;this.radio=radio;this.chain=Promise.resolve();this.requested=new Map();this.lockedPeers=new Map();this.cached=null;this.cachedAt=0;this.queues=new Map();this.queueErrors=[];this.queuesAt=0;this.queueRefresh=null;this.starts=0;}
+ constructor(config,bpq,radio,{backgroundBpq=bpq,queueTtl=60000}={}){this.config=config;this.bpq=bpq;this.backgroundBpq=backgroundBpq;this.queueTtl=queueTtl;this.radio=radio;this.chain=Promise.resolve();this.requested=new Map();this.lockedPeers=new Map();this.cached=null;this.cachedAt=0;this.queues=new Map();this.queueErrors=[];this.queuesAt=0;this.queueRefresh=null;this.starts=0;this.logFiles=new Map();}
  exclusive(fn){const result=this.chain.then(fn);this.chain=result.catch(()=>{});return result;}
  async profiles(){return parseForwarding(await readFile(path.join(this.config.root,'BPQMailChat','BPQMail.cfg'),'utf8'),this.config.ports);}
  async context(bpq=this.bpq){const status=await bpq('/Mail/Status');const link=status.match(/href=(\/Mail\/FWD\?[^\s>]+)/)?.[1];if(!link)throw new Error('Forwarding BPQ non disponibile');const page=await bpq(link);const key=page.match(/var Key\s*=\s*"([^"]+)"/)?.[1];if(!key)throw new Error('Sessione forwarding non disponibile');return key;}
+ // Seven days of BBS logs are ~12 MB; scanning them once per partner blocked the event loop for
+ // seconds. Lines are grouped by partner once per file and only changed files are re-read.
+ async peerLogs(){
+  const dir=path.join(this.config.root,'Logs'),names=(await readdir(dir)).filter(n=>/^log_\d{6}_BBS\.txt$/i.test(n)).sort().slice(-7),byPeer=new Map();
+  for(const name of names){const file=path.join(dir,name);let entry=this.logFiles.get(name);
+   try{const info=await stat(file),key=info.size+':'+info.mtimeMs;if(entry?.key!==key){entry={key,peers:groupByPeer(await readFile(file,'utf8'))};this.logFiles.set(name,entry);}}catch{continue;}
+   for(const [peer,lines] of entry.peers){const all=byPeer.get(peer);if(all)all.push(...lines);else byPeer.set(peer,[...lines]);}
+  }
+  for(const name of this.logFiles.keys())if(!names.includes(name))this.logFiles.delete(name);
+  return byPeer;
+ }
+ async peerLog(peer){return ((await this.peerLogs()).get(peer)||[]).join('\n');}
  async logs(){const dir=path.join(this.config.root,'Logs');const names=(await readdir(dir)).filter(n=>/^log_\d{6}_BBS\.txt$/i.test(n)).sort().slice(-7);return (await Promise.all(names.map(n=>readFile(path.join(dir,n),'utf8').catch(()=>'')))).join('\n');}
  // FwdDetails selects the partner that a following FWDSave acts on, so every queue read is its
  // own exclusive step: a start() can run between two reads but never between its own pair.
@@ -62,12 +76,12 @@ export class Forwarding{
  }
  async snapshot(){
   if(this.cached&&Date.now()-this.cachedAt<4000)return this.cached;
-  const profiles=await this.profiles(),log=await this.logs().catch(()=>'');
+  const profiles=await this.profiles(),logs=await this.peerLogs().catch(()=>new Map());
   // Only the very first page load waits for the counts; later ones show the cached values.
   if(!this.queuesAt)await this.refreshQueues(profiles).catch(()=>{});
   else if(Date.now()-this.queuesAt>this.queueTtl)this.refreshQueues(profiles).catch(()=>{});
   const out=[];for(const p of profiles){const queued=this.queues.has(p.call)?this.queues.get(p.call):null;
-   const history=forwardingHistory(log,p.call),last=history[0]||null;out.push({...p,queued,history,last,active:Boolean(last&&!last.endedAt&&['calling','connected'].includes(last.status)),requestedAt:this.requested.get(p.call)||null,nextEstimated:nextForwarding(p,last,Date.now(),queued)});
+   const history=forwardingHistory((logs.get(p.call)||[]).join('\n'),p.call),last=history[0]||null;out.push({...p,queued,history,last,active:Boolean(last&&!last.endedAt&&['calling','connected'].includes(last.status)),requestedAt:this.requested.get(p.call)||null,nextEstimated:nextForwarding(p,last,Date.now(),queued)});
   }
   this.cached={profiles:out,updatedAt:new Date().toISOString(),queuesUpdatedAt:this.queuesAt?new Date(this.queuesAt).toISOString():null,scheduleTimezone:profiles.some(p=>p.timesLocal)?'Locale server BPQ':'UTC',radio:this.radio(),errors:[...this.queueErrors]};this.cachedAt=Date.now();return this.cached;
  }
@@ -75,7 +89,7 @@ export class Forwarding{
   signal?.throwIfAborted();if(this.lockedPeers.has(peer))throw new Error(this.lockedPeers.get(peer));
   const p=(await this.profiles()).find(p=>p.call===peer);if(!p?.configured)throw new Error('Profilo di forwarding non configurato');
   if(Date.now()-(this.requested.get(peer)||0)<30000)throw new Error('Sincronizzazione già richiesta: attendi 30 secondi');
-  const last=forwardingHistory(await this.logs().catch(()=>''),peer)[0];if(last&&!last.endedAt&&['calling','connected'].includes(last.status))throw new Error('Forwarding già in corso per questo partner');
+  const last=forwardingHistory(await this.peerLog(peer).catch(()=>''),peer)[0];if(last&&!last.endedAt&&['calling','connected'].includes(last.status))throw new Error('Forwarding già in corso per questo partner');
   const radio=this.radio();if(p.transport==='Radio'&&(radio?.txSuspended||radio?.portsPaused?.[p.port]))throw Error('Trasmissioni radio sospese dalla console');if(p.transport==='Radio'&&(radio?.active||radio?.connecting))throw new Error('Modem occupato da una connessione: riprova al termine');
   const key=await this.context();await this.bpq('/Mail/FwdDetails?'+key,{method:'POST',body:peer});signal?.throwIfAborted();await this.bpq('/Mail/FWDSave?'+key,{method:'POST',body:'StartForward'});
   // A started exchange changes the queue: refresh it in the background on the next poll.

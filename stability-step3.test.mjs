@@ -5,7 +5,7 @@ import {PersistentMap} from './persistent-store.mjs';
 import {SessionStore,SESSION_MS} from './sessions.mjs';
 import {appendLog,installCrashLog,errorLogger,gitCommit} from './crash-log.mjs';
 import {journalView,journalSession,slimSession} from './journal.mjs';
-import {Forwarding} from './forwarding.mjs';
+import {Forwarding,forwardingHistory,groupByPeer} from './forwarding.mjs';
 
 const tmp=async t=>{const dir=await mkdtemp(path.join(os.tmpdir(),'bpqc-step3-'));t.after(()=>rm(dir,{recursive:true,force:true}));return dir;};
 
@@ -116,4 +116,15 @@ test('unreachable BPQ keeps the last queue counts and reports the error',async t
  const {f}=await forwardingRig(t,{queueTtl:0});await f.snapshot();
  f.backgroundBpq=async()=>{throw new Error('down');};f.cached=null;f.queuesAt=1;await f.snapshot();await f.queueRefresh;f.cached=null;
  const s=await f.snapshot();assert.deepEqual(s.profiles.map(p=>p.queued),[3,3]);assert.match(s.errors.join(),/BPQ non disponibile/);
+});
+
+test('per-partner log index gives the same history as a full scan and re-reads only changed files',async t=>{
+ const {f}=await forwardingRig(t);const logs=path.join(f.config.root,'Logs');
+ const day1=['261212 10:00:00 |N0AAA Connecting to BBS N0AAA','261212 10:00:05 <N0AAA *** Connected to N0AAA','261212 10:00:06 |N0BBB Connecting to BBS N0BBB','noise line','261212 10:00:09 >N0AAA FQ','261212 10:00:10 |N0AAA N0AAA Disconnected'].join('\r\n');
+ const day2=['261213 11:00:00 |N0BBB N0BBB Disconnected','261213 12:00:00 |N0AAA Connecting to BBS N0AAA','261213 12:01:00 <N0AAA Failure with N0AAA','261213 12:01:01 |N0AAA N0AAA Disconnected'].join('\n');
+ await writeFile(path.join(logs,'log_261212_BBS.txt'),day1);await writeFile(path.join(logs,'log_261213_BBS.txt'),day2);await writeFile(path.join(logs,'other.txt'),'x');
+ const full=await f.logs();for(const peer of ['N0AAA','N0BBB','NONE'])assert.deepEqual(forwardingHistory(await f.peerLog(peer),peer),forwardingHistory(full,peer));
+ assert.deepEqual([...groupByPeer(day1).keys()],['N0AAA','N0BBB']);
+ const cached=f.logFiles.get('log_261212_BBS.txt');await writeFile(path.join(logs,'log_261213_BBS.txt'),day2+'\n261213 13:00:00 |N0BBB Connecting to BBS N0BBB');
+ const peers=await f.peerLogs();assert.equal(f.logFiles.get('log_261212_BBS.txt'),cached,'an unchanged file is not re-read');assert.equal(peers.get('N0BBB').length,3);
 });

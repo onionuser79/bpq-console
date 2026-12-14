@@ -18,7 +18,10 @@ npm test
 
 ## Changes vs upstream
 
-Each change has unit tests in `stability-speed.test.mjs`.
+Steps 1-2 are tested in `stability-speed.test.mjs`, step 3 in `stability-step3.test.mjs`.
+
+Upstream merges: `9af3d52` (2026-12-10: HF forwarding, packet recovery, chat command queue)
+merged on 2026-12-14 as `4c954c9`.
 
 ### Step 1: stability fixes, compression, config cache
 - **SNR crash (upstream feedback #14):** ports other than the primary passed BPQ's S/N *text* to the
@@ -44,3 +47,30 @@ Each change has unit tests in `stability-speed.test.mjs`.
 - **Deltas:** `/api/radio/ports` and `/api/aprs/activity` accept `?after=<cursor>&epoch=<id>` and
   return only new history samples / events (`full:false`); the browser merges them. An unknown
   cursor, an old one, or a server restart (new `epoch`) returns the full state (`full:true`).
+
+### Step 3: forwarding speed, state that survives a restart, diagnostics
+- **Forwarding page (`forwarding.mjs`):** the page scanned all seven days of BBS logs (~12 MB on a
+  busy node) once per partner, a few seconds of CPU per poll that blocked every other request.
+  Log lines are now grouped by partner in one pass per file and only changed files are re-read.
+  Partner queue counts (one `FwdDetails` POST each) are cached for 60 s and refreshed in the
+  background at low priority; only the first load after a start waits for them. Each queue read
+  is its own exclusive step, so it can never fall between a start's `FwdDetails` and
+  `StartForward`, and a start during a refresh leaves the counts marked stale.
+- **Message metadata (`persistent-store.mjs`):** the `MsgDetails` fields used by the lists
+  (From, To, Title, VIA, EFROM, RX, Sent) are kept in `message-fields.cache.json` for 24 h, pruned
+  to messages still listed, so a restart no longer refetches every message.
+- **Login sessions (`sessions.mjs`):** kept in `sessions.json` across restarts. The file stores
+  only a SHA-256 of each cookie token; sliding expiry is written lazily (every 10 min of use); a
+  session is restored only while its BPQ sysop user still exists. An open terminal is not kept.
+- **Crash log (`crash-log.mjs`):** `logs/console.log` records each start (pid, commit, Node),
+  fatal exceptions before the process exits, unhandled rejections, and request errors (each
+  distinct one once per 10 minutes). Rotates at 1 MB.
+- **Deep health:** `GET /health?deep=1` returns commit, uptime, memory, event-loop p99, BPQ HTTP
+  last success/error and queue depth, telemetry age and session count, with status `ok` (200) or
+  `degraded` (503, no successful BPQ HTTP request for 60 s). Plain `/health` is unchanged.
+- **Journal (`journal.mjs`, `public/journal.js`):** `/api/journal?days=1|7|30` sends one period
+  without event timelines and answers `304` when nothing changed; a session's events load on
+  demand from `/api/journal/session?id=`; the table renders 500 rows at a time.
+- **State folder:** `sessions.json`, `message-fields.cache.json` and `logs/` go to
+  `BPQ_CONSOLE_STATE_DIR` when set (default: the code folder). The upstream test that starts
+  `server.mjs` from the code folder sets it, so a test run cannot prune live logins.

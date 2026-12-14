@@ -65,6 +65,7 @@ test('generic own-call handling accepts SSIDs without station constants',()=>{as
 test('configuration detects a Telnet-only node without inventing a modem',async()=>{const {parseConfig}=await import('./config.mjs');const c=parseConfig('NODECALL=N8TEST-7\nPORT\nDRIVER=Telnet.dll\nPORTNUM=2\nHTTPPORT=8088\nTCPPORT=9000\nENDPORT');assert.equal(c.httpPort,8088);assert.equal(c.telnetPort,9000);assert.deepEqual(c.radioPorts,[]);assert.equal(c.call,'N8TEST');});
 
 test('empty modem state after restart remains idle',()=>{assert.equal(parseRadio('Comms State Connected to VARA TNC TNC State Mode Channel State Clear').state,'Free');});
+test('Hamlib digital USB mode includes filter width and scan state',()=>{const r=parseRadio('Comms State Connected to VARA TNC TNC State Mode Channel State Clear HAMLIB 14.122 PKTUSB/2605 S');assert.equal(r.frequency,'14.122');assert.equal(r.mode,'PKTUSB');assert.equal(r.scanning,true);assert.equal(r.state,'Free');assert.equal(parseRadio('HAMLIB 7.050 PKTLSB/2700').scanning,false);});
 
 
 test('journal locator conversion validates grid precision and distance',async()=>{const {locatorPosition,distanceKm}=await import('./journal.mjs');const a=locatorPosition('JN45NN');assert.ok(Math.abs(a.lat-45.56)<.03);assert.ok(Math.abs(a.lon-9.12)<.05);assert.equal(locatorPosition('ZZ99ZZ'),null);assert.equal(locatorPosition('JN45NN00').locator,'JN45NN00');assert.equal(distanceKm(a,a),0);assert.ok(distanceKm(a,locatorPosition('IM75IV'))>1500);});

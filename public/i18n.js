@@ -396,13 +396,13 @@ Ultimo scambio|Last exchange
 Programmazione|Schedule
 Prossimo · stima|Next · estimate
 Azioni|Actions
-Riservato al percorso VHF|Reserved for the VHF route
+Riservato al percorso radio|Reserved for the radio route
 Preparazione radio|Preparing radio
 Richiesta inviata|Request sent
 Solo manuale|Manual only
 Automatico|Automatic
 Disattivato|Disabled
-Attende fine percorso VHF|Waiting for the VHF route to finish
+Attende fine percorso radio|Waiting for the radio route to finish
 Sessione in corso|Session in progress
 Solo su richiesta|On request only
 Automatico disattivo|Automatic disabled

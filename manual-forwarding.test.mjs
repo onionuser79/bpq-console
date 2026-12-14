@@ -15,6 +15,19 @@ test('manual routes validate radio ports and expose the alternate DATA-FM script
  assert.throws(()=>manualRoutes({...config,ports:[{id:3,driver:'TELNET'}]}));
  assert.deepEqual(manualRoutes({ports:[]}),[]);
 });
+test('native KISS routes can enter a node application after connecting',()=>{
+ const config={ports:[{id:3,driver:'KISS'}],manualForwardingRoutes:[{...route,nativeKiss:true,controller:{independent:true,requestFile:path.resolve('request.json'),statusFile:path.resolve('status.json')}}]};
+ assert.equal(manualRoutes(config)[0].script,'C 3 !N0TEST-8');
+ const applicationRoute={...config.manualForwardingRoutes[0],connectCall:'N0TEST-15',application:'BBS'};
+ assert.equal(manualRoutes({...config,manualForwardingRoutes:[applicationRoute]})[0].script,'C 3 !N0TEST-15|PAUSE 3|BBS');
+ for(const application of ['BBS|BYE','BBS\r\nBYE','',' BBS',null])assert.throws(()=>manualRoutes({...config,manualForwardingRoutes:[{...applicationRoute,application}]}));
+ assert.throws(()=>manualRoutes({...config,manualForwardingRoutes:[{...applicationRoute,nativeKiss:false}]}));
+});
+test('manual HF forwarding keeps digital USB and has no implicit controller or timer',()=>{
+ const config={ports:[{id:1,driver:'VARA'}],manualForwardingRoutes:[{id:'N0TEST-HF',peer:'N0TEST',connectCall:'N0TEST-8',port:1,frequencyMHz:14.115,mode:'PKTUSB'}]};
+ const [r]=manualRoutes(config);assert.equal(r.script,'ATTACH 1|RADIO 14.115000 PKTUSB|PAUSE 2|C N0TEST-8');assert.equal(r.controller,undefined);
+ assert.throws(()=>manualRoutes({...config,manualForwardingRoutes:[{...config.manualForwardingRoutes[0],mode:'PKTUSB|PTT'}]}));
+});
 test('manual forwarding shares the queue, disables timers only during use and restores the exact HF profile',async()=>{
  const dir=await mkdtemp(path.join(os.tmpdir(),'manual-fwd-'));await mkdir(path.join(dir,'BPQMailChat'));const file=path.join(dir,'BPQMailChat','BPQMail.cfg');await writeFile(file,text(original));
  const config={root:dir,ports:[{id:1,driver:'VARA'},{id:3,driver:'UZ7HO'}],manualForwardingRoutes:[route]};let client,starts=0,occupied=false;

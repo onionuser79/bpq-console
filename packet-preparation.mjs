@@ -10,3 +10,7 @@ export function shouldAdvancePacketScan({frequency,packetFrequencyMHz,lastFreque
 export function canRecoverIdleScan({phase,scanning,txSuspended,ptt,request,manualRequestId,radioState,users,radioPorts=null,lastPtt=0,idleSince=0,now=Date.now()}){
  return Boolean(['hf','waiting'].includes(phase)&&!scanning&&!request&&!manualRequestId&&idleSince&&now-idleSince>=8000&&canExpeditePacket({request:{id:'scan-recovery'},manualRequestId,txSuspended,ptt,connections:0,radioState,users,radioPorts,lastPtt,now}));
 }
+export function canHoldSingleChannel({channels,frequency,...state}){
+ const enabled=(channels||[]).filter(c=>c.enabled);
+ return enabled.length===1&&Number.isFinite(Number(frequency))&&Math.abs(Number(frequency)-enabled[0].frequencyMHz)<0.0001&&canExpeditePacket({...state,request:{id:'fixed-listening'},manualRequestId:null,connections:0});
+}

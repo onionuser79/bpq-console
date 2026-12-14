@@ -105,11 +105,11 @@ test('forwarding queue counts are cached and refreshed in the background',async 
 
 test('a background queue refresh never lands between start FwdDetails and StartForward',async t=>{
  const {f,calls}=await forwardingRig(t,{queueTtl:0});
- await f.snapshot();calls.length=0;f.cached=null;f.queuesAt=1;
- const snap=f.snapshot();await new Promise(r=>setTimeout(r,3));const started=f.start('N0BBB');await Promise.all([snap,started,f.queueRefresh]);
+ await f.snapshot();calls.length=0;
+ const refresh=f.refreshQueues(await f.profiles());const started=f.start('N0BBB');await Promise.all([refresh,started]);
  const writes=calls.filter(c=>c[1].startsWith('/Mail/FwdDetails')||c[1].startsWith('/Mail/FWDSave'));
  const i=writes.findIndex(c=>c[0]==='fg'&&c[2]==='N0BBB');assert.ok(i>=0);assert.deepEqual(writes[i+1].slice(0,3),['fg','/Mail/FWDSave?k','StartForward']);
- assert.equal(f.queuesAt>1,true);
+ assert.equal(f.queuesAt,1,'counts read around a start stay stale whichever finishes first');
 });
 
 test('unreachable BPQ keeps the last queue counts and reports the error',async t=>{

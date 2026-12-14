@@ -41,8 +41,11 @@ import {execFile} from 'node:child_process';
 import {parseAttachments,safeName,b2Body,attachmentSummary} from './attachments.mjs';
 
 const dir=path.dirname(fileURLToPath(import.meta.url));
-// Crash and error log: logs/console.log next to the code (git-ignored).
-const logFile=path.join(dir,'logs','console.log');installCrashLog(logFile);const logError=errorLogger(logFile);
+// Sessions, the message-field cache and logs/ live next to the code (git-ignored) unless
+// BPQ_CONSOLE_STATE_DIR names another folder; test servers started from this folder must set
+// it, or they would read and prune the live station's logins.
+const stateDir=process.env.BPQ_CONSOLE_STATE_DIR||dir;
+const logFile=path.join(stateDir,'logs','console.log');installCrashLog(logFile);const logError=errorLogger(logFile);
 const startedAt=Date.now(),commit=gitCommit(dir),loopDelay=monitorEventLoopDelay({resolution:20});loopDelay.enable();
 appendLog(logFile,'start pid '+process.pid+' commit '+(commit||'?')+' node '+process.version);
 const config=await loadConfig();
@@ -53,7 +56,7 @@ setInterval(()=>radioControl.snapshot().catch(()=>{}),2000).unref();
 const journal=new Journal(config,dir);
 const sevenPlus=new SevenPlus(root);
 const upstream='http://127.0.0.1:'+config.httpPort;
-const sessions=new SessionStore(path.join(dir,'sessions.json')), attempts=new Map();
+const sessions=new SessionStore(path.join(stateDir,'sessions.json')), attempts=new Map();
 const port=config.port;
 const bpqConfig=()=>readCachedDerived(path.join(root,'BPQ32.cfg'),'parseConfig',parseConfig);
 const credentials=async()=>{const found=(await bpqConfig()).users.find(u=>u.user===config.sysop.user);if(!found)throw new Error('Account sysop configurato non trovato');return found;};
@@ -131,7 +134,7 @@ async function messageTimes(id){if(timestampCache.has(id))return timestampCache.
 // MsgDetails fields of a message do not change once BPQ has it, so they persist across
 // restarts (one POST per message otherwise) and stay valid for a day.
 const FIELDS_TTL=86400000,FIELD_KEYS=['From','To','Title','VIA','EFROM','RX','Sent'];
-const metadataCache=new PersistentMap(path.join(dir,'message-fields.cache.json'),{delay:5000});await metadataCache.ready;let metadataKey=null,metadataKeyAt=0;
+const metadataCache=new PersistentMap(path.join(stateDir,'message-fields.cache.json'),{delay:5000});await metadataCache.ready;let metadataKey=null,metadataKeyAt=0;
 function messageFields(id){return metadataReads.run(id,()=>readMessageFields(id));}
 async function readMessageFields(id,retry=true){let cached=metadataCache.get(id);if(cached&&Date.now()-cached.at<FIELDS_TTL)return cached.fields;if(!metadataKey||Date.now()-metadataKeyAt>600000){const status=await bpq('/Mail/Status');metadataKey=status.match(/href=\/Mail\/Msgs\?([^\s>]+)/)?.[1];metadataKeyAt=Date.now();}if(!metadataKey)throw new Error('Metadati BBS non disponibili');const html=await bpq('/Mail/MsgDetails?'+metadataKey,{method:'POST',body:String(id)});const fields={};for(const input of html.matchAll(/<input\b[^>]*>/gi)){const name=input[0].match(/\bname=(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i),value=input[0].match(/\bvalue=(?:"([^"]*)"|'([^']*)'|([^\s>]*))/i);if(name)fields[name[1]??name[2]??name[3]]=decode(value?.[1]??value?.[2]??value?.[3]??'');}if(!('From' in fields)||!('Title' in fields)){metadataKey=null;metadataKeyAt=0;if(retry)return readMessageFields(id,false);throw Error('Metadati BBS non ancora disponibili');}const kept=Object.fromEntries(FIELD_KEYS.filter(k=>k in fields).map(k=>[k,fields[k]]));metadataCache.set(id,{at:Date.now(),fields:kept});return kept;}
 async function messageAttachmentSummary(id){let file;try{file=await open(path.join(root,'BPQMailChat','Mail','m_'+String(id).padStart(6,'0')+'.mes'),'r');const header=Buffer.alloc(65540);const {bytesRead}=await file.read(header,0,header.length,0);return attachmentSummary(header.subarray(0,bytesRead));}catch{return {attachmentCount:0,attachmentBytes:0};}finally{await file?.close();}}

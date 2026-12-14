@@ -35,3 +35,6 @@ message-read-state.json*
 # Python integration caches
 __pycache__/
 *.pyc
+sessions.json*
+message-fields.cache.json*
+logs/

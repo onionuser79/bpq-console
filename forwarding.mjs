@@ -40,19 +40,36 @@ export function forwardingHistory(text,peer,now=Date.now()){
  return parseBbsLog(filtered).map(s=>({startedAt:s.startedAt,endedAt:s.endedAt,connectedAt:s.connectedAt,sent:Math.max(s.sentMessages,confirmed.get(s.startedAt)||0),received:s.receivedMessages,status:s.endedAt?s.status:now-Date.parse(s.startedAt)>30*60000?'unknown':s.connectedAt?'connected':'calling',direction:s.direction,error:s.error||null,complete:s.exchangeComplete||false})).sort((a,b)=>Date.parse(b.startedAt)-Date.parse(a.startedAt)).slice(0,8);
 }
 export class Forwarding{
- constructor(config,bpq,radio){this.config=config;this.bpq=bpq;this.radio=radio;this.chain=Promise.resolve();this.requested=new Map();this.lockedPeers=new Map();this.cached=null;this.cachedAt=0;}
+ // Queue counts cost one FwdDetails POST per partner (6-9 s for ~40 partners), so they are
+ // kept for queueTtl ms and refreshed in the background; the rest of the page is local files.
+ constructor(config,bpq,radio,{backgroundBpq=bpq,queueTtl=60000}={}){this.config=config;this.bpq=bpq;this.backgroundBpq=backgroundBpq;this.queueTtl=queueTtl;this.radio=radio;this.chain=Promise.resolve();this.requested=new Map();this.lockedPeers=new Map();this.cached=null;this.cachedAt=0;this.queues=new Map();this.queueErrors=[];this.queuesAt=0;this.queueRefresh=null;}
  exclusive(fn){const result=this.chain.then(fn);this.chain=result.catch(()=>{});return result;}
  async profiles(){return parseForwarding(await readFile(path.join(this.config.root,'BPQMailChat','BPQMail.cfg'),'utf8'),this.config.ports);}
- async context(){const status=await this.bpq('/Mail/Status');const link=status.match(/href=(\/Mail\/FWD\?[^\s>]+)/)?.[1];if(!link)throw new Error('Forwarding BPQ non disponibile');const page=await this.bpq(link);const key=page.match(/var Key\s*=\s*"([^"]+)"/)?.[1];if(!key)throw new Error('Sessione forwarding non disponibile');return key;}
+ async context(bpq=this.bpq){const status=await bpq('/Mail/Status');const link=status.match(/href=(\/Mail\/FWD\?[^\s>]+)/)?.[1];if(!link)throw new Error('Forwarding BPQ non disponibile');const page=await bpq(link);const key=page.match(/var Key\s*=\s*"([^"]+)"/)?.[1];if(!key)throw new Error('Sessione forwarding non disponibile');return key;}
  async logs(){const dir=path.join(this.config.root,'Logs');const names=(await readdir(dir)).filter(n=>/^log_\d{6}_BBS\.txt$/i.test(n)).sort().slice(-7);return (await Promise.all(names.map(n=>readFile(path.join(dir,n),'utf8').catch(()=>'')))).join('\n');}
- snapshot(){return this.exclusive(async()=>{
+ // FwdDetails selects the partner that a following FWDSave acts on, so every queue read is its
+ // own exclusive step: a start() can run between two reads but never between its own pair.
+ refreshQueues(profiles){
+  if(this.queueRefresh)return this.queueRefresh;
+  this.queueRefresh=(async()=>{const errors=[],queues=new Map();let key=null;
+   try{key=await this.exclusive(()=>this.context(this.backgroundBpq));}catch{errors.push('BPQ non disponibile: le code non sono aggiornate.');}
+   if(key)for(const p of profiles){try{const html=await this.exclusive(()=>this.backgroundBpq('/Mail/FwdDetails?'+key,{method:'POST',body:p.call}));const n=html.match(/-\s*(\d+) Messages Queued/i);queues.set(p.call,n?Number(n[1]):null);}catch{errors.push('Coda '+p.call+' non disponibile');}}
+   // Keep the last known counts when BPQ is unreachable rather than blanking the page.
+   if(key)this.queues=queues;this.queueErrors=errors;this.queuesAt=Date.now();this.cached=null;
+  })().finally(()=>{this.queueRefresh=null;});
+  return this.queueRefresh;
+ }
+ async snapshot(){
   if(this.cached&&Date.now()-this.cachedAt<4000)return this.cached;
-  const profiles=await this.profiles(),log=await this.logs().catch(()=>''),errors=[];let key;try{key=await this.context();}catch{errors.push('BPQ non disponibile: le code non sono aggiornate.');}
-  const out=[];for(const p of profiles){let queued=null;if(key)try{const html=await this.bpq('/Mail/FwdDetails?'+key,{method:'POST',body:p.call});const n=html.match(/-\s*(\d+) Messages Queued/i);if(n)queued=Number(n[1]);}catch{errors.push('Coda '+p.call+' non disponibile');}
+  const profiles=await this.profiles(),log=await this.logs().catch(()=>'');
+  // Only the very first page load waits for the counts; later ones show the cached values.
+  if(!this.queuesAt)await this.refreshQueues(profiles).catch(()=>{});
+  else if(Date.now()-this.queuesAt>this.queueTtl)this.refreshQueues(profiles).catch(()=>{});
+  const out=[];for(const p of profiles){const queued=this.queues.has(p.call)?this.queues.get(p.call):null;
    const history=forwardingHistory(log,p.call),last=history[0]||null;out.push({...p,queued,history,last,active:Boolean(last&&!last.endedAt&&['calling','connected'].includes(last.status)),requestedAt:this.requested.get(p.call)||null,nextEstimated:nextForwarding(p,last,Date.now(),queued)});
   }
-  this.cached={profiles:out,updatedAt:new Date().toISOString(),scheduleTimezone:profiles.some(p=>p.timesLocal)?'Locale server BPQ':'UTC',radio:this.radio(),errors};this.cachedAt=Date.now();return this.cached;
- });}
+  this.cached={profiles:out,updatedAt:new Date().toISOString(),queuesUpdatedAt:this.queuesAt?new Date(this.queuesAt).toISOString():null,scheduleTimezone:profiles.some(p=>p.timesLocal)?'Locale server BPQ':'UTC',radio:this.radio(),errors:[...this.queueErrors]};this.cachedAt=Date.now();return this.cached;
+ }
  start(peer,{signal}={}){return this.exclusive(async()=>{
   signal?.throwIfAborted();if(this.lockedPeers.has(peer))throw new Error(this.lockedPeers.get(peer));
   const p=(await this.profiles()).find(p=>p.call===peer);if(!p?.configured)throw new Error('Profilo di forwarding non configurato');
@@ -60,6 +77,7 @@ export class Forwarding{
   const last=forwardingHistory(await this.logs().catch(()=>''),peer)[0];if(last&&!last.endedAt&&['calling','connected'].includes(last.status))throw new Error('Forwarding già in corso per questo partner');
   const radio=this.radio();if(p.transport==='Radio'&&(radio?.txSuspended||radio?.portsPaused?.[p.port]))throw Error('Trasmissioni radio sospese dalla console');if(p.transport==='Radio'&&(radio?.active||radio?.connecting))throw new Error('Modem occupato da una connessione: riprova al termine');
   const key=await this.context();await this.bpq('/Mail/FwdDetails?'+key,{method:'POST',body:peer});signal?.throwIfAborted();await this.bpq('/Mail/FWDSave?'+key,{method:'POST',body:'StartForward'});
-  this.requested.set(peer,Date.now());this.cached=null;return {ok:true,peer,requestedAt:new Date().toISOString()};
+  // A started exchange changes the queue: refresh it in the background on the next poll.
+  this.requested.set(peer,Date.now());this.cached=null;if(this.queuesAt)this.queuesAt=1;return {ok:true,peer,requestedAt:new Date().toISOString()};
  });}
 }

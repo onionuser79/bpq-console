@@ -340,6 +340,8 @@ Collegamenti stabiliti|Connections established
 Traffico registrato|Recorded traffic
 Sono mostrate le 5000 sessioni più recenti.|Showing the 5,000 most recent sessions.
 Nessuna sessione corrisponde ai filtri.|No sessions match the filters.
+Mostra altre sessioni|Show more sessions
+Sessione non trovata nel diario|Session not found in the journal
 Inizio|Start
 Connessione|Connection
 Fine|End

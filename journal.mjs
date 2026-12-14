@@ -106,3 +106,14 @@ export class Journal{
  }
  saveLocation(call,locator){const work=this.locationQueue.then(async()=>{const key=base(call),position=locatorPosition(locator);if(!validCall(key)||!position)throw new Error('Indica un nominativo e un locator Maidenhead valido (4, 6 o 8 caratteri)');const known=(await this.snapshot()).stations.some(s=>s.call===key);if(!known)throw new Error('Stazione non presente nel diario');const file=path.join(this.dir,'station-locations.json');let data={};try{data=JSON.parse(await readFile(file,'utf8'))}catch{}data[key]={locator:position.locator};await writeFile(file+'.tmp',JSON.stringify(data,null,2));await rename(file+'.tmp',file);this.savedAt=0;return this.snapshot();});this.locationQueue=work.catch(()=>{});return work;}
 }
+// The list view needs no event timeline, transfer list or source names: they are most of the
+// payload (up to 120 events per session) and are fetched per session when one is opened.
+export function slimSession(s){const {events,messages,sources,...rest}=s;return {...rest,eventCount:events?.length||0,messageCount:messages?.length||0};}
+// One period of the journal for the list page. updatedAt is left out so an unchanged
+// journal gives an identical body, which the HTTP layer answers with 304.
+export function journalView(snapshot,days=7,now=Date.now()){
+ const span=[1,7,30].includes(Number(days))?Number(days):7,after=now-span*86400000;
+ const sessions=snapshot.sessions.filter(s=>Date.parse(s.startedAt)>=after).map(slimSession);
+ return {since:snapshot.since,days:span,sessions,stations:snapshot.stations,own:snapshot.own,warnings:snapshot.warnings,limited:snapshot.limited};
+}
+export function journalSession(snapshot,id){return snapshot.sessions.find(s=>s.id===id)||null;}

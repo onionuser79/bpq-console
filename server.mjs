@@ -13,7 +13,11 @@ import {Terminal} from './terminal.mjs';
 import {SingleFlight} from './single-flight.mjs';
 import {ProgressiveMetadata} from './progressive-metadata.mjs';
 import http from 'node:http';
-import {Journal} from './journal.mjs';
+import {Journal,journalView,journalSession} from './journal.mjs';
+import {SessionStore} from './sessions.mjs';
+import {PersistentMap} from './persistent-store.mjs';
+import {installCrashLog,appendLog,errorLogger,gitCommit} from './crash-log.mjs';
+import {monitorEventLoopDelay} from 'node:perf_hooks';
 import {GatewayDirectory,modemFamily,packetPort} from './winlink-gateways.mjs';
 import {WinlinkRadio} from './winlink-radio.mjs';
 import {ManualForwarding} from './manual-forwarding.mjs';
@@ -37,6 +41,10 @@ import {execFile} from 'node:child_process';
 import {parseAttachments,safeName,b2Body,attachmentSummary} from './attachments.mjs';
 
 const dir=path.dirname(fileURLToPath(import.meta.url));
+// Crash and error log: logs/console.log next to the code (git-ignored).
+const logFile=path.join(dir,'logs','console.log');installCrashLog(logFile);const logError=errorLogger(logFile);
+const startedAt=Date.now(),commit=gitCommit(dir),loopDelay=monitorEventLoopDelay({resolution:20});loopDelay.enable();
+appendLog(logFile,'start pid '+process.pid+' commit '+(commit||'?')+' node '+process.version);
 const config=await loadConfig();
 const root=config.root;
 const messageReadState=new MessageReadState(path.join(dir,'message-read-state.json'));await messageReadState.ready;
@@ -45,7 +53,7 @@ setInterval(()=>radioControl.snapshot().catch(()=>{}),2000).unref();
 const journal=new Journal(config,dir);
 const sevenPlus=new SevenPlus(root);
 const upstream='http://127.0.0.1:'+config.httpPort;
-const sessions=new Map(), attempts=new Map();
+const sessions=new SessionStore(path.join(dir,'sessions.json')), attempts=new Map();
 const port=config.port;
 const bpqConfig=()=>readCachedDerived(path.join(root,'BPQ32.cfg'),'parseConfig',parseConfig);
 const credentials=async()=>{const found=(await bpqConfig()).users.find(u=>u.user===config.sysop.user);if(!found)throw new Error('Account sysop configurato non trovato');return found;};
@@ -63,7 +71,8 @@ const epoch=randomBytes(6).toString('hex');
 // Sysop activity: the expensive all-port sampling runs only while someone uses the panel.
 const IDLE_MS=120000;let lastApiAt=0;
 const mailReads=new SingleFlight(),metadataReads=new SingleFlight();
-function bpq(url,options={}){return upstreamQueue.run(()=>bpqRequest(url,options),{background:options.background===true});}
+const bpqHealth={okAt:0,errorAt:0,error:null};
+function bpq(url,options={}){return upstreamQueue.run(()=>bpqRequest(url,options),{background:options.background===true}).then(value=>{bpqHealth.okAt=Date.now();return value;},error=>{bpqHealth.errorAt=Date.now();bpqHealth.error=error.message;throw error;});}
 const backgroundBpq=(url,options={})=>bpq(url,{...options,background:true});
 async function bpqRequest(url, options={}) {
  // BPQ's legacy HTTP server is compatible with plain HTTP requests; modern
@@ -75,14 +84,18 @@ async function bpqRequest(url, options={}) {
 }
 function mailContext(){return mailReads.run('context',async()=>{if(mailKey&&Date.now()-mailKeyAt<1800000)return {key:mailKey};const html=await bpq('/Webmail');const key=html.match(/WMB\?([^>\s]+)/)?.[1];if(!key)throw new Error('WebMail BPQ non disponibile');mailKey=key;mailKeyAt=Date.now();return {html,key};});}
 function messages(includeTimes=true){return mailReads.run(includeTimes?'full':'quick',()=>readMessages(includeTimes));}
-async function readMessages(includeTimes=true){let {key}=await mailContext();let html=await bpq('/WebMail/WMALL?'+key);if(!html.includes('Message List')){mailKey=null;({key}=await mailContext());html=await bpq('/WebMail/WMALL?'+key);if(!html.includes('Message List'))throw new Error('Lista messaggi BPQ non disponibile');}const list=parseMessages(html).filter(m=>m.status!=='K');if(includeTimes)return messageMetadata.enrich(list);for(const m of list.filter(m=>m.type==='P'&&(m.to==='RMS'||m.needsMetadata))){const f=await messageFields(m.id);m.from=f.From||m.from;m.to=f.To||m.to;m.subject=f.Title||m.subject;m.via=f.VIA||m.via;}return list;}
+async function readMessages(includeTimes=true){let {key}=await mailContext();let html=await bpq('/WebMail/WMALL?'+key);if(!html.includes('Message List')){mailKey=null;({key}=await mailContext());html=await bpq('/WebMail/WMALL?'+key);if(!html.includes('Message List'))throw new Error('Lista messaggi BPQ non disponibile');}const list=parseMessages(html).filter(m=>m.status!=='K');
+ // A message number that left the list may be reused later: forget its cached fields.
+ if(list.length){const ids=new Set(list.map(m=>String(m.id)));metadataCache.retain(id=>ids.has(id));}
+ if(includeTimes)return messageMetadata.enrich(list);for(const m of list.filter(m=>m.type==='P'&&(m.to==='RMS'||m.needsMetadata))){const f=await messageFields(m.id);m.from=f.From||m.from;m.to=f.To||m.to;m.subject=f.Title||m.subject;m.via=f.VIA||m.via;}return list;}
 function equal(a,b){const aa=Buffer.from(a),bb=Buffer.from(b);return aa.length===bb.length&&timingSafeEqual(aa,bb);}
 async function authenticate(user,password){const users=(await bpqConfig()).users;const identity=authenticateSysop(users,user,password,config.sysopUsers);return identity?{...identity,config:publicConfig(config)}:null;}
 async function body(req){let chunks=[],size=0;for await(const chunk of req){size+=chunk.length;if(size>70000)throw new Error('Messaggio troppo grande');chunks.push(chunk)}return JSON.parse(Buffer.concat(chunks).toString()||'{}');}
 // revalidate: unchanged polls answer 304 instead of resending the body. Only for lists that
 // are polled often and carry no per-request timestamp; everything else stays no-store.
 function json(res,status,data,{revalidate=false}={}){const body=Buffer.from(JSON.stringify(data));const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'};if(revalidate&&status===200&&res.req?.method==='GET'){headers['Cache-Control']='private, no-cache';headers.ETag=etagFor(body);}deliver(res,status,headers,body);}
-function session(req){const token=req.headers.cookie?.match(/(?:^|;\s*)alnode=([a-f0-9]+)/)?.[1];const s=sessions.get(token);if(s&&s.expires>Date.now()){s.expires=Date.now()+8*3600000;return s;}if(token){s?.terminal?.close();sessions.delete(token);}return null;}
+const cookieToken=req=>req.headers.cookie?.match(/(?:^|;\s*)alnode=([a-f0-9]+)/)?.[1];
+function session(req){return sessions.get(cookieToken(req));}
 async function dashboard(){
  const jobs=await Promise.allSettled([config.radio?bpq('/Node/Port?'+config.radio.id):Promise.resolve(null),bpq('/Node/Routes.html'),bpq('/Node/Nodes.html'),config.features.bbs?messages(false):Promise.resolve([])]);
  const val=i=>jobs[i].status==='fulfilled'?jobs[i].value:null;
@@ -103,7 +116,7 @@ await radioPorts.load();
 const aprsSettings=new AprsSettings(config,radioPorts,()=>reconfigureAprs(credentials,config));
 const aprsActivity=new AprsActivity(config,dir,backgroundBpq,credentials,aprsSettings);
 setInterval(()=>{if(Date.now()-lastApiAt<IDLE_MS)radioPorts.sample().catch(()=>{});},2500).unref();
-const forwarding=new Forwarding(config,bpq,()=>({...telemetry.current,txSuspended:radioControl.txSuspended,portSuspended:radioPorts.paused(config.radio?.id),portsPaused:Object.fromEntries(config.radioPorts.map(p=>[p.id,radioPorts.paused(p.id)])),active:radioControl.blocked||radioControl.txSuspended||radioPorts.paused(config.radio?.id)||telemetry.current?.active}));
+const forwarding=new Forwarding(config,bpq,()=>({...telemetry.current,txSuspended:radioControl.txSuspended,portSuspended:radioPorts.paused(config.radio?.id),portsPaused:Object.fromEntries(config.radioPorts.map(p=>[p.id,radioPorts.paused(p.id)])),active:radioControl.blocked||radioControl.txSuspended||radioPorts.paused(config.radio?.id)||telemetry.current?.active}),{backgroundBpq});
 const gatewayDirectory=new GatewayDirectory(config,dir);
 const winlinkRadio=new WinlinkRadio(config,dir,forwarding,gatewayDirectory);
 await winlinkRadio.init;
@@ -115,9 +128,12 @@ async function syncNow(peer=config.forwardPeer){if(!config.features.bbs)throw ne
 const messageMetadata=new ProgressiveMetadata(async item=>{const fields={...await messageTimes(item.id)};if(item.type==='P'&&(item.to==='RMS'||item.needsMetadata)){const f=await messageFields(item.id);Object.assign(fields,{from:f.From||item.from,to:f.To||item.to,subject:f.Title||item.subject,via:f.VIA||item.via});}return fields;});
 const timestampCache=new Map();
 async function messageTimes(id){if(timestampCache.has(id))return timestampCache.get(id);const pending=(async()=>{const f=await messageFields(id);let reference=new Date();try{reference=(await stat(path.join(root,'BPQMailChat','Mail','m_'+String(id).padStart(6,'0')+'.mes'))).mtime;}catch{}const receivedAt=bpqTimestamp(f.RX,reference);return {receivedAt,createdAt:bpqTimestamp(f.Sent,receivedAt?new Date(receivedAt):reference)};})().catch(error=>{timestampCache.delete(id);throw error;});timestampCache.set(id,pending);return pending;}
-const metadataCache=new Map();let metadataKey=null,metadataKeyAt=0;
+// MsgDetails fields of a message do not change once BPQ has it, so they persist across
+// restarts (one POST per message otherwise) and stay valid for a day.
+const FIELDS_TTL=86400000,FIELD_KEYS=['From','To','Title','VIA','EFROM','RX','Sent'];
+const metadataCache=new PersistentMap(path.join(dir,'message-fields.cache.json'),{delay:5000});await metadataCache.ready;let metadataKey=null,metadataKeyAt=0;
 function messageFields(id){return metadataReads.run(id,()=>readMessageFields(id));}
-async function readMessageFields(id,retry=true){let cached=metadataCache.get(id);if(cached&&Date.now()-cached.at<60000)return cached.fields;if(!metadataKey||Date.now()-metadataKeyAt>600000){const status=await bpq('/Mail/Status');metadataKey=status.match(/href=\/Mail\/Msgs\?([^\s>]+)/)?.[1];metadataKeyAt=Date.now();}if(!metadataKey)throw new Error('Metadati BBS non disponibili');const html=await bpq('/Mail/MsgDetails?'+metadataKey,{method:'POST',body:String(id)});const fields={};for(const input of html.matchAll(/<input\b[^>]*>/gi)){const name=input[0].match(/\bname=(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i),value=input[0].match(/\bvalue=(?:"([^"]*)"|'([^']*)'|([^\s>]*))/i);if(name)fields[name[1]??name[2]??name[3]]=decode(value?.[1]??value?.[2]??value?.[3]??'');}if(!('From' in fields)||!('Title' in fields)){metadataKey=null;metadataKeyAt=0;if(retry)return readMessageFields(id,false);throw Error('Metadati BBS non ancora disponibili');}metadataCache.set(id,{at:Date.now(),fields});return fields;}
+async function readMessageFields(id,retry=true){let cached=metadataCache.get(id);if(cached&&Date.now()-cached.at<FIELDS_TTL)return cached.fields;if(!metadataKey||Date.now()-metadataKeyAt>600000){const status=await bpq('/Mail/Status');metadataKey=status.match(/href=\/Mail\/Msgs\?([^\s>]+)/)?.[1];metadataKeyAt=Date.now();}if(!metadataKey)throw new Error('Metadati BBS non disponibili');const html=await bpq('/Mail/MsgDetails?'+metadataKey,{method:'POST',body:String(id)});const fields={};for(const input of html.matchAll(/<input\b[^>]*>/gi)){const name=input[0].match(/\bname=(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i),value=input[0].match(/\bvalue=(?:"([^"]*)"|'([^']*)'|([^\s>]*))/i);if(name)fields[name[1]??name[2]??name[3]]=decode(value?.[1]??value?.[2]??value?.[3]??'');}if(!('From' in fields)||!('Title' in fields)){metadataKey=null;metadataKeyAt=0;if(retry)return readMessageFields(id,false);throw Error('Metadati BBS non ancora disponibili');}const kept=Object.fromEntries(FIELD_KEYS.filter(k=>k in fields).map(k=>[k,fields[k]]));metadataCache.set(id,{at:Date.now(),fields:kept});return kept;}
 async function messageAttachmentSummary(id){let file;try{file=await open(path.join(root,'BPQMailChat','Mail','m_'+String(id).padStart(6,'0')+'.mes'),'r');const header=Buffer.alloc(65540);const {bytesRead}=await file.read(header,0,header.length,0);return attachmentSummary(header.subarray(0,bytesRead));}catch{return {attachmentCount:0,attachmentBytes:0};}finally{await file?.close();}}
 async function mailMetadata(list){const out=[];for(const item of list.filter(m=>m.type==='P')){const f=await messageFields(item.id);const m={...item,from:f.From||item.from,to:f.To||item.to,subject:f.Title||item.subject};const via=f.VIA||m.via,emailFrom=f.EFROM||'';if(m.to==='RMS'||m.from==='RMS'||/WINLINK|@/i.test(via+emailFrom)){const full={...m,via,emailFrom,address:m.to==='RMS'?via:m.to,fromAddress:emailFrom?(emailFrom.startsWith('@')?m.from+emailFrom:emailFrom):m.from};out.push({...full,...await messageAttachmentSummary(m.id),direction:mailDirection(full,config.sysop.call),folder:mailFolder(full,config.sysop.call)});}}return out;}
 async function winlink(){const list=await mailMetadata(await messages(false));for(const m of list)Object.assign(m,await messageTimes(m.id));const today=new Date().toLocaleDateString('sv-SE',{timeZone:'UTC'}).replaceAll('-','').slice(2);let sync=cmsStatus('');try{sync=cmsStatus(await readFile(path.join(root,'Logs',`log_${today}_BBS.txt`),'utf8'));}catch{}const radioSession=winlinkRadio.snapshot();const history=forwardingHistory(await forwarding.logs().catch(()=>''),config.cmsPeer||'RMS');const last=history[0];const radioLatest=radioSession&&(radioSession.restoring||last&&Math.abs(Date.parse(last.startedAt)-Date.parse(radioSession.startedAt))<5000);return {messages:list,sync,account:config.sysop.call.replace(/-\d+$/,'')+'@winlink.org',requestedAt:lastCmsRequest||null,radioSession,transport:radioLatest?'radio':'internet',radioSupported:Boolean(config.radio&&(modemFamily(config.radio.driver)||packetPort(config))&&config.winlinkRadio?.catControl),modem:config.radio?.driver||null};}
@@ -144,7 +160,20 @@ async function writeMessage(data){
  if(files.length){const saved=await readFile(path.join(root,'BPQMailChat','Mail','m_'+String(created.id).padStart(6,'0')+'.mes'));verifySavedAttachments(saved,files);}
  return {id:created.id,attachmentCount:files.length};
 }
-setInterval(()=>{for(const [token,s] of sessions)if(s.expires<Date.now()){s.terminal?.close();sessions.delete(token);}},30000).unref();
+// Logins made before a restart stay valid while their BPQ sysop user still exists.
+await sessions.restore(async identity=>(await bpqConfig()).users.some(u=>u.user===identity.name&&u.call===identity.call&&(config.sysopUsers===undefined||config.sysopUsers.some(n=>n.toLowerCase()===u.user.toLowerCase()))));
+setInterval(()=>sessions.sweep(),30000).unref();
+function health(deep){
+ const base={service:'bpq-console',pid:process.pid};if(!deep)return {status:200,body:base};
+ const now=Date.now(),ago=t=>t?Math.round((now-t)/1000):null,mem=process.memoryUsage();
+ // BPQ HTTP is polled every 2 s for telemetry, so a minute without success means it is down.
+ const bpqOk=bpqHealth.okAt&&now-bpqHealth.okAt<60000;
+ const body={...base,status:bpqOk?'ok':'degraded',commit,startedAt:new Date(startedAt).toISOString(),uptimeS:ago(startedAt),node:process.version,
+  memoryMB:{rss:Math.round(mem.rss/1048576),heap:Math.round(mem.heapUsed/1048576)},eventLoopP99Ms:Math.round(loopDelay.percentile(99)/1e6),
+  bpqHttp:{lastOkS:ago(bpqHealth.okAt),lastErrorS:ago(bpqHealth.errorAt),lastError:bpqHealth.error,queue:upstreamQueue.depth},
+  telemetryAgeS:ago(telemetry.current?.at),sessions:sessions.size,lastApiS:ago(lastApiAt),monitor:monitor.state,chat:chat.state};
+ loopDelay.reset();return {status:bpqOk?200:503,body};
+}
 const server=http.createServer(async(req,res)=>{
  try{
  const host=req.headers.host||'';
@@ -152,12 +181,12 @@ const server=http.createServer(async(req,res)=>{
  res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('X-Frame-Options','DENY');res.setHeader('Referrer-Policy','same-origin');res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://tile.openstreetmap.org; connect-src 'self'; worker-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
  const url=new URL(req.url,'http://'+host);
  if(url.pathname==='/ui-config.js'&&req.method==='GET'){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-cache'});res.end('globalThis.BPQ_DEFAULT_LANGUAGE='+JSON.stringify(config.language||null)+';');return;}
- if(url.pathname==='/health'&&req.method==='GET'){json(res,200,{service:'bpq-console',pid:process.pid});return;}
+ if(url.pathname==='/health'&&req.method==='GET'){const h=health(url.searchParams.get('deep')==='1');json(res,h.status,h.body);return;}
  if(req.method==='POST'&&req.headers.origin!=='http://'+host){json(res,403,{error:'Origine non autorizzata'});return;}
  if(url.pathname==='/api/login'&&req.method==='POST'){
  const ip=req.socket.remoteAddress;let a=attempts.get(ip);if(a&&a.until>Date.now()&&a.count>=10){json(res,429,{error:'Troppi tentativi. Riprova tra 15 minuti.'});return;}if(!a||a.until<Date.now())a={count:0,until:Date.now()+15*60000};
  const data=await body(req);const user=await authenticate(String(data.user||''),String(data.password||''));if(!user){a.count++;attempts.set(ip,a);json(res,401,{error:'Credenziali BPQ non valide per il pannello sysop'});return;}
- attempts.delete(ip);const token=randomBytes(32).toString('hex'),csrf=randomBytes(24).toString('hex');sessions.set(token,{...user,csrf,expires:Date.now()+8*3600000});res.setHeader('Set-Cookie',`alnode=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800`);json(res,200,{...user,csrf});return;
+ attempts.delete(ip);const {token,session:created}=sessions.create(user),csrf=created.csrf;res.setHeader('Set-Cookie',`alnode=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800`);json(res,200,{...user,csrf});return;
  }
  if(url.pathname.startsWith('/api/')){
  const user=session(req);if(!user){json(res,401,{error:'Accedi con le credenziali BPQ'});return;}lastApiAt=Date.now();
@@ -181,8 +210,9 @@ const server=http.createServer(async(req,res)=>{
  if(url.pathname==='/api/chat/disconnect'&&req.method==='POST'){chat.disconnect();json(res,200,{ok:true});return;}
  if(url.pathname==='/api/chat/send'&&req.method==='POST'){const data=await body(req);chat.send(data.text,data.to);json(res,200,{ok:true});return;}
  if(url.pathname==='/api/chat/topic'&&req.method==='POST'){chat.changeTopic((await body(req)).topic);json(res,200,{ok:true});return;}
- if(url.pathname==='/api/logout'&&req.method==='POST'){const token=req.headers.cookie.match(/alnode=([a-f0-9]+)/)?.[1];user.terminal?.close();sessions.delete(token);res.setHeader('Set-Cookie','alnode=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');json(res,200,{ok:true});return;}
- if(url.pathname==='/api/journal'&&req.method==='GET'){json(res,200,await journal.snapshot());return;}
+ if(url.pathname==='/api/logout'&&req.method==='POST'){sessions.delete(cookieToken(req));res.setHeader('Set-Cookie','alnode=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');json(res,200,{ok:true});return;}
+ if(url.pathname==='/api/journal'&&req.method==='GET'){json(res,200,journalView(await journal.snapshot(),url.searchParams.get('days')),{revalidate:true});return;}
+ if(url.pathname==='/api/journal/session'&&req.method==='GET'){const found=journalSession(await journal.snapshot(),String(url.searchParams.get('id')||''));if(!found){json(res,404,{error:'Sessione non trovata nel diario'});return;}json(res,200,found);return;}
  if(url.pathname==='/api/stations/location'&&req.method==='POST'){const data=await body(req);json(res,200,await journal.saveLocation(String(data.call||''),String(data.locator||'')));return;}
  if(url.pathname==='/api/sync/jobs'&&req.method==='GET'){json(res,200,[...syncOperations.jobs.values()].filter(j=>!j.endedAt).map(j=>syncOperations.snapshot(j)));return;}
  if(url.pathname==='/api/sync/jobs'&&req.method==='POST'){
@@ -224,6 +254,6 @@ const server=http.createServer(async(req,res)=>{
  if(req.method!=='GET'){json(res,405,{error:'Metodo non disponibile'});return;}
  const vendor=url.pathname.match(/^\/vendor\/pdfjs\/(pdf\.min\.mjs|pdf\.worker\.min\.mjs|(?:standard_fonts|cmaps)\/[A-Za-z0-9_.-]+)$/);if(vendor&&!vendor[1].includes('..')){const bytes=await readFile(path.join(dir,'public','vendor','pdfjs',vendor[1]));deliver(res,200,{'Content-Type':vendor[1].endsWith('.mjs')?'text/javascript':'application/octet-stream','Cache-Control':'public, max-age=86400',ETag:etagFor(bytes)},bytes);return;}
  const files={'/detach.js':'detach.js','/detach.css':'detach.css','/terminal-window':'terminal-window.html','/terminal-window.js':'terminal-window.js','/aprs-symbols.js':'aprs-symbols.js','/vendor/aprs-symbols/primary.png':'vendor/aprs-symbols/primary.png','/vendor/aprs-symbols/alternate.png':'vendor/aprs-symbols/alternate.png','/vendor/aprs-symbols/README.md':'vendor/aprs-symbols/README.md','/vendor/aprs-symbols/COPYRIGHT.md':'vendor/aprs-symbols/COPYRIGHT.md','/busy.js':'busy.js','/busy.css':'busy.css','/vendor/leaflet/leaflet.js':'vendor/leaflet/leaflet.js','/vendor/leaflet/leaflet.css':'vendor/leaflet/leaflet.css','/aprs-activity.js':'aprs-activity.js','/aprs-activity.css':'aprs-activity.css','/aprs.js':'aprs.js','/aprs.css':'aprs.css','/radio-ports.js':'radio-ports.js','/radio-ports.css':'radio-ports.css','/compose-attachments.js':'compose-attachments.js','/compose-attachments.css':'compose-attachments.css','/i18n.js':'i18n.js','/i18n.css':'i18n.css','/sync-state.js':'sync-state.js','/sync-progress.js':'sync-progress.js','/sync-progress.css':'sync-progress.css','/radio-control.js':'radio-control.js','/radio-control.css':'radio-control.css','/terminal.js':'terminal.js','/terminal.css':'terminal.css','/winlink-radio.js':'winlink-radio.js','/winlink-radio.css':'winlink-radio.css','/forwarding.js':'forwarding.js','/forwarding.css':'forwarding.css','/journal.js':'journal.js','/journal.css':'journal.css','/world-land.json':'world-land.json','/monitor.js':'monitor.js','/monitor.css':'monitor.css','/':'index.html','/app.js':'app.js','/enhancements.js':'enhancements.js','/notifications.js':'notifications.js','/winlink.js':'winlink.js','/mission.js':'mission.js','/attachments.js':'attachments.js','/mission.css':'mission.css','/style.css':'style.css','/dark.css':'dark.css'};const file=files[url.pathname];if(!file){json(res,404,{error:'Pagina non trovata'});return;}const bytes=await readFile(path.join(dir,'public',file));deliver(res,200,{'Content-Type':file.endsWith('.png')?'image/png':file.endsWith('.md')?'text/plain; charset=utf-8':file.endsWith('.json')?'application/json':file.endsWith('.css')?'text/css; charset=utf-8':file.endsWith('.js')?'text/javascript; charset=utf-8':'text/html; charset=utf-8','Cache-Control':'no-cache',ETag:etagFor(bytes)},bytes);
- }catch(e){json(res,502,{error:e.message||'BPQ temporaneamente non disponibile'});}
+ }catch(e){logError(req.method+' '+(req.url||'').split('?')[0],e);if(!res.headersSent)json(res,502,{error:e.message||'BPQ temporaneamente non disponibile'});}
 });
 server.listen(port,'0.0.0.0',()=>console.log(`BPQ Console: http://127.0.0.1:${port}`));

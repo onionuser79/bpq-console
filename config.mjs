@@ -33,11 +33,27 @@ export function parseConfig(text){
  const nodeCall=value('NODECALL'),sysop=users[0];
  return {nodeCall,call:sysop?.call||nodeCall.replace(/-\d+$/,''),alias:value('NODEALIAS'),locator:value('LOCATOR'),apps,ports,radioPorts,users,httpPort:Number(settings.HTTPPORT)||null,telnetPort:Number(settings.TCPPORT)||null,monitorPort:Number(settings.FBBPORT)||null,telnetPrompts:{loginPrompt:settings.LOGINPROMPT||'',passwordPrompt:settings.PASSWORDPROMPT||''},winlink:settings.CMS==='1'};
 }
+// stationGuard: true pins a station to read-only use of BPQ's forwarding and APRS setup. It
+// drops the settings that let the console start forwards on its own (forwardingSchedules),
+// rewrite forwarding profiles (manualForwardingRoutes) or retune the radio (winlinkRadio CAT),
+// and the server refuses APRS "Save and apply". For stations whose forwarding timers belong
+// to an outside scheduler: a forward fired here could transmit on HF outside its windows.
+export function applyStationGuard(saved){
+ if(saved.stationGuard!=null&&typeof saved.stationGuard!=='boolean')throw new Error('stationGuard deve essere true oppure false');
+ if(saved.stationGuard!==true)return {saved,guard:{enabled:false,ignored:[]}};
+ const ignored=[],out={...saved};
+ for(const key of ['forwardingSchedules','manualForwardingRoutes'])if(Array.isArray(out[key])?out[key].length:out[key]!=null){ignored.push(key);}
+ delete out.forwardingSchedules;delete out.manualForwardingRoutes;
+ if(out.winlinkRadio?.catControl===true)ignored.push('winlinkRadio.catControl');
+ if(out.winlinkRadio)out.winlinkRadio={...out.winlinkRadio,catControl:false};
+ return {saved:out,guard:{enabled:true,ignored}};
+}
 export async function loadConfig(){
  const dir=path.dirname(fileURLToPath(import.meta.url));let saved={};
  try{saved=JSON.parse(await readFile(process.env.BPQ_CONSOLE_CONFIG||path.join(dir,'console.config.json'),'utf8'));}catch(e){if(e.code!=='ENOENT')throw e;}
  if(!saved||typeof saved!=='object'||Array.isArray(saved))throw new Error('La configurazione locale deve essere un oggetto JSON');
  const root=process.env.BPQ_ROOT||saved.bpqRoot||path.join(process.env.APPDATA||path.join(os.homedir(),'AppData','Roaming'),'BPQ32');
+ let guard;({saved,guard}=applyStationGuard(saved));
  if(saved.language!=null&&!['it','en'].includes(saved.language))throw new Error('language deve essere it oppure en');
  const detected=parseConfig(await readFile(path.join(root,'BPQ32.cfg'),'utf8'));
  if(!detected.users.length)throw new Error('Nessun utente Telnet sysop in BPQ32.cfg');
@@ -48,7 +64,7 @@ export async function loadConfig(){
  const httpPort=Number(saved.httpPort||detected.httpPort);if(!validPort(httpPort))throw new Error('HTTPPORT BPQ non valida o assente: eseguire Install.ps1');
  const port=Number(process.env.BPQ_CONSOLE_PORT||saved.port||8090);if(!validPort(port,1024)||port===httpPort)throw new Error('Porta pannello non valida o in conflitto con HTTPPORT BPQ');
  const features={terminal:!!detected.telnetPort,bbs:detected.apps.some(a=>a.command==='BBS'),chat:detected.apps.some(a=>a.command==='CHAT')&&!!detected.telnetPort,monitor:!!detected.monitorPort,winlink:detected.winlink&&detected.apps.some(a=>a.command==='BBS'),vara:!!radio&&/^VARA/i.test(radio.driver),radio:!!radio};
- return {...detected,...saved,...(sysopUsers===undefined?{}:{sysopUsers}),root,httpPort,radio,features,port,sysop:detected.users.find(u=>u.user===saved.sysopUser)||detected.users[0]};
+ return {...detected,...saved,...(sysopUsers===undefined?{}:{sysopUsers}),root,httpPort,radio,features,port,guard,sysop:detected.users.find(u=>u.user===saved.sysopUser)||detected.users[0]};
 }
 export const validPort=(n,min=1)=>Number.isInteger(n)&&n>=min&&n<=65535;
 export function publicConfig(c){return {call:c.sysop.call,nodeCall:c.nodeCall,alias:c.alias,locator:c.locator,apps:c.apps,radio:c.radio,ports:c.ports,features:c.features,forwardPeer:c.forwardPeer||'',cmsPeer:c.cmsPeer||'RMS'};}

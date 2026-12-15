@@ -702,6 +702,9 @@ Stato porta non valido|Invalid port state
 Mantieni almeno una frequenza selezionata|Keep at least one frequency selected`;
  const aprsCopy=`Ascolto e inoltro, porta per porta.|Listening and forwarding, port by port.
 Salva e applica|Save and apply
+Sola lettura: la configurazione APRS è bloccata da stationGuard.|Read-only: the APRS setup is locked by stationGuard.
+Bloccato da stationGuard|Locked by stationGuard
+Configurazione APRS bloccata da stationGuard|APRS setup locked by stationGuard
 Stazione|Station
 Nominativo APRS|APRS callsign
 Beacon · minuti|Beacon · minutes

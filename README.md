@@ -31,6 +31,22 @@ To restrict Console access to particular native sysops, add the optional `sysopU
 
 Use existing BPQ usernames, not callsigns. Every listed account must already have the native `SYSOP` flag. Entries are case-insensitive; credentials remain exclusively in `BPQ32.cfg`. Omitting `sysopUsers` allows all native sysops; an empty array allows nobody. Invalid lists stop startup/installation instead of being ignored. Restart BPQ Console after changing the list; BPQ does not need a restart. Reinstallation preserves the list for the same station folder and resets it when installing against another station.
 
+### Station guard (fork)
+
+On a station whose forwarding timers are managed outside the Console (for example by a propagation-driven scheduler that rewrites BPQMail profiles), set the optional `stationGuard` switch in `console.config.json`:
+
+```json
+"stationGuard": true
+```
+
+With the guard on, the Console:
+
+- ignores `forwardingSchedules` (no forwards started by the Console on its own) and `manualForwardingRoutes` (no temporary rewrites of BPQMail forwarding profiles);
+- forces `winlinkRadio.catControl` to `false` (no frequency changes through CAT), even after `-EnableRadioCAT`;
+- refuses APRS **Save and apply** (`403`); the APRS page is read-only.
+
+Ignored keys are listed in `logs/console.log` at startup and under `guard` in `GET /health?deep=1`. Manual **Sync** of an existing BPQ forwarding profile is still allowed. `stationGuard` must be `true` or `false`; any other value stops startup. Reinstallation preserves it.
+
 ## Bulletin comments and private replies
 
 The BBS reader offers **Comment** for bulletins: it creates a new bulletin (`B`) addressed to the original category and distribution, for example `NEWS@WW`. **Reply** creates a personal message (`P`) addressed to the author. Personal messages only show Reply. Both actions open an editable draft with the original subject prefixed by `Re:` and the quoted text; nothing is published until Save and queue is selected. Comments use BPQ's normal bulletin forwarding rules and do not modify the original message.

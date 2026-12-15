@@ -1,6 +1,7 @@
 import {readFile,readdir,stat} from 'node:fs/promises';
 import path from 'node:path';
 import {parseBbsLog} from './journal.mjs';
+import {readCachedDerived} from './file-cache.mjs';
 
 const lines=value=>String(value||'').split(/[|\r\n]+/).map(s=>s.trim()).filter(Boolean);
 export function safeScript(value){return lines(value).map(l=>/^(?:RMS|CMS|ATTACH\s+\d+|RADIO\s+[\d.]+\s+[A-Z0-9 -]+|PAUSE\s+\d+|OVERRIDEBUSY|INTERLOCK\s+\d+|TIMES\s+[\d-]+|ELSE|C(?:ONNECT)?\s+(?:\d+\s+)?!?[A-Z0-9:-]+|MSGTYPES\s+[A-Z0-9]+)$/i.test(l)?l:'[Comando riservato o non visualizzabile]');}
@@ -27,7 +28,9 @@ export function nextForwarding(profile,last,now=Date.now(),queued=null){
  for(let d=0;d<3;d++)for(const [start,end]of valid){let a,b;if(profile.timesLocal){const t=new Date(day);t.setDate(t.getDate()+d);t.setHours(Math.floor(start/60),start%60,0,0);a=+t;t.setHours(Math.floor(end/60),end%60,59,999);b=+t;}else{a=+day+d*86400000+start*60000;b=+day+d*86400000+(end+1)*60000-1;}if(target<=b)return new Date(Math.max(target,a)).toISOString();}
  return null;
 }
-export function forwardingHistory(text,peer,now=Date.now()){
+// The time-independent part of a partner's history: parsing it is the costly step, so the
+// result is cached per partner by Forwarding and only the status is re-derived per request.
+export function peerSessions(text,peer){
  const filtered=text.split(/\r?\n/).filter(l=>l.match(/^\d{6} \d{2}:\d{2}:\d{2} [|<>?!]([A-Z0-9-]+)\s/)?.[1]===peer).join('\n');
  // Some BPQ builds omit outgoing compression records. A remote turn after FS
  // acknowledges the accepted outgoing batch; FS alone is not delivery evidence.
@@ -37,16 +40,19 @@ export function forwardingHistory(text,peer,now=Date.now()){
   if(m[5]==='<'&&/^FS\s/.test(t)){accepted=Math.min(proposals,(t.slice(3).match(/[+Y!]/g)||[]).length);proposals=0;}
   else if(m[5]==='<'&&/^(?:FF|FQ|F[ABC]\s)/.test(t)&&accepted){confirmed.set(session,(confirmed.get(session)||0)+accepted);accepted=0;}
  }
- return parseBbsLog(filtered).map(s=>({startedAt:s.startedAt,endedAt:s.endedAt,connectedAt:s.connectedAt,sent:Math.max(s.sentMessages,confirmed.get(s.startedAt)||0),received:s.receivedMessages,status:s.endedAt?s.status:now-Date.parse(s.startedAt)>30*60000?'unknown':s.connectedAt?'connected':'calling',direction:s.direction,error:s.error||null,complete:s.exchangeComplete||false})).sort((a,b)=>Date.parse(b.startedAt)-Date.parse(a.startedAt)).slice(0,8);
+ return parseBbsLog(filtered).map(s=>({startedAt:s.startedAt,endedAt:s.endedAt,connectedAt:s.connectedAt,sent:Math.max(s.sentMessages,confirmed.get(s.startedAt)||0),received:s.receivedMessages,endedStatus:s.status,direction:s.direction,error:s.error||null,complete:s.exchangeComplete||false})).sort((a,b)=>Date.parse(b.startedAt)-Date.parse(a.startedAt)).slice(0,8);
 }
+export function sessionsAt(sessions,now=Date.now()){return sessions.map(({endedStatus,...s})=>({...s,status:s.endedAt?endedStatus:now-Date.parse(s.startedAt)>30*60000?'unknown':s.connectedAt?'connected':'calling'}));}
+export function forwardingHistory(text,peer,now=Date.now()){return sessionsAt(peerSessions(text,peer),now);}
 const PEER_LINE=/^\d{6} \d{2}:\d{2}:\d{2} [|<>?!]([A-Z0-9-]+)\s/;
 export function groupByPeer(text){const peers=new Map();for(const line of text.split(/\r?\n/)){const peer=line.match(PEER_LINE)?.[1];if(!peer)continue;const lines=peers.get(peer);if(lines)lines.push(line);else peers.set(peer,[line]);}return peers;}
 export class Forwarding{
  // Queue counts cost one FwdDetails POST per partner (6-9 s for ~40 partners), so they are
  // kept for queueTtl ms and refreshed in the background; the rest of the page is local files.
- constructor(config,bpq,radio,{backgroundBpq=bpq,queueTtl=60000}={}){this.config=config;this.bpq=bpq;this.backgroundBpq=backgroundBpq;this.queueTtl=queueTtl;this.radio=radio;this.chain=Promise.resolve();this.requested=new Map();this.lockedPeers=new Map();this.cached=null;this.cachedAt=0;this.queues=new Map();this.queueErrors=[];this.queuesAt=0;this.queueRefresh=null;this.starts=0;this.logFiles=new Map();}
+ constructor(config,bpq,radio,{backgroundBpq=bpq,queueTtl=60000}={}){this.config=config;this.bpq=bpq;this.backgroundBpq=backgroundBpq;this.queueTtl=queueTtl;this.radio=radio;this.chain=Promise.resolve();this.requested=new Map();this.lockedPeers=new Map();this.cached=null;this.cachedAt=0;this.queues=new Map();this.queueErrors=[];this.queuesAt=0;this.queueRefresh=null;this.starts=0;this.logFiles=new Map();this.histories=new Map();}
  exclusive(fn){const result=this.chain.then(fn);this.chain=result.catch(()=>{});return result;}
- async profiles(){return parseForwarding(await readFile(path.join(this.config.root,'BPQMailChat','BPQMail.cfg'),'utf8'),this.config.ports);}
+ // Callers get the cached array: BPQMail.cfg is re-parsed only when it changes on disk.
+ async profiles(){return readCachedDerived(path.join(this.config.root,'BPQMailChat','BPQMail.cfg'),'forwarding-profiles',text=>parseForwarding(text,this.config.ports));}
  async context(bpq=this.bpq){const status=await bpq('/Mail/Status');const link=status.match(/href=(\/Mail\/FWD\?[^\s>]+)/)?.[1];if(!link)throw new Error('Forwarding BPQ non disponibile');const page=await bpq(link);const key=page.match(/var Key\s*=\s*"([^"]+)"/)?.[1];if(!key)throw new Error('Sessione forwarding non disponibile');return key;}
  // Seven days of BBS logs are ~12 MB; scanning them once per partner blocked the event loop for
  // seconds. Lines are grouped by partner once per file and only changed files are re-read.
@@ -57,7 +63,15 @@ export class Forwarding{
    for(const [peer,lines] of entry.peers){const all=byPeer.get(peer);if(all)all.push(...lines);else byPeer.set(peer,[...lines]);}
   }
   for(const name of this.logFiles.keys())if(!names.includes(name))this.logFiles.delete(name);
+  for(const peer of this.histories.keys())if(!byPeer.has(peer))this.histories.delete(peer);
   return byPeer;
+ }
+ // Logs are append-only, so a partner whose line count and last line are unchanged has the same
+ // sessions; only partners active since the last read are parsed again.
+ history(peer,lines,now=Date.now()){
+  const key=lines.length+'\n'+(lines.at(-1)||'');let hit=this.histories.get(peer);
+  if(hit?.key!==key)this.histories.set(peer,hit={key,sessions:peerSessions(lines.join('\n'),peer)});
+  return sessionsAt(hit.sessions,now);
  }
  async peerLog(peer){return ((await this.peerLogs()).get(peer)||[]).join('\n');}
  async logs(){const dir=path.join(this.config.root,'Logs');const names=(await readdir(dir)).filter(n=>/^log_\d{6}_BBS\.txt$/i.test(n)).sort().slice(-7);return (await Promise.all(names.map(n=>readFile(path.join(dir,n),'utf8').catch(()=>'')))).join('\n');}
@@ -81,7 +95,7 @@ export class Forwarding{
   if(!this.queuesAt)await this.refreshQueues(profiles).catch(()=>{});
   else if(Date.now()-this.queuesAt>this.queueTtl)this.refreshQueues(profiles).catch(()=>{});
   const out=[];for(const p of profiles){const queued=this.queues.has(p.call)?this.queues.get(p.call):null;
-   const history=forwardingHistory((logs.get(p.call)||[]).join('\n'),p.call),last=history[0]||null;out.push({...p,queued,history,last,active:Boolean(last&&!last.endedAt&&['calling','connected'].includes(last.status)),requestedAt:this.requested.get(p.call)||null,nextEstimated:nextForwarding(p,last,Date.now(),queued)});
+   const history=this.history(p.call,logs.get(p.call)||[]),last=history[0]||null;out.push({...p,queued,history,last,active:Boolean(last&&!last.endedAt&&['calling','connected'].includes(last.status)),requestedAt:this.requested.get(p.call)||null,nextEstimated:nextForwarding(p,last,Date.now(),queued)});
   }
   this.cached={profiles:out,updatedAt:new Date().toISOString(),queuesUpdatedAt:this.queuesAt?new Date(this.queuesAt).toISOString():null,scheduleTimezone:profiles.some(p=>p.timesLocal)?'Locale server BPQ':'UTC',radio:this.radio(),errors:[...this.queueErrors]};this.cachedAt=Date.now();return this.cached;
  }

@@ -49,6 +49,7 @@ const logFile=path.join(stateDir,'logs','console.log');installCrashLog(logFile);
 const startedAt=Date.now(),commit=gitCommit(dir),loopDelay=monitorEventLoopDelay({resolution:20});loopDelay.enable();
 appendLog(logFile,'start pid '+process.pid+' commit '+(commit||'?')+' node '+process.version);
 const config=await loadConfig();
+if(config.guard.enabled)appendLog(logFile,'stationGuard on'+(config.guard.ignored.length?': ignored '+config.guard.ignored.join(', '):''));
 const root=config.root;
 const messageReadState=new MessageReadState(path.join(dir,'message-read-state.json'));await messageReadState.ready;
 const radioControl=new RadioControl(config);await radioControl.snapshot();
@@ -174,7 +175,7 @@ function health(deep){
  const body={...base,status:bpqOk?'ok':'degraded',commit,startedAt:new Date(startedAt).toISOString(),uptimeS:ago(startedAt),node:process.version,
   memoryMB:{rss:Math.round(mem.rss/1048576),heap:Math.round(mem.heapUsed/1048576)},eventLoopP99Ms:Math.round(loopDelay.percentile(99)/1e6),
   bpqHttp:{lastOkS:ago(bpqHealth.okAt),lastErrorS:ago(bpqHealth.errorAt),lastError:bpqHealth.error,queue:upstreamQueue.depth},
-  telemetryAgeS:ago(telemetry.current?.at),sessions:sessions.size,lastApiS:ago(lastApiAt),monitor:monitor.state,chat:chat.state};
+  guard:config.guard,telemetryAgeS:ago(telemetry.current?.at),sessions:sessions.size,lastApiS:ago(lastApiAt),monitor:monitor.state,chat:chat.state};
  loopDelay.reset();return {status:bpqOk?200:503,body};
 }
 const server=http.createServer(async(req,res)=>{
@@ -230,10 +231,10 @@ const server=http.createServer(async(req,res)=>{
  const fwdStart=url.pathname.match(/^\/api\/forwarding\/([A-Z0-9-]{1,32})\/sync$/);if(fwdStart&&req.method==='POST'){const peer=fwdStart[1];json(res,200,manualForwarding.routes.some(r=>r.id===peer)?await manualForwarding.startRoute(peer):await forwarding.start(peer));return;}
  if(url.pathname==='/api/dashboard'){json(res,200,await dashboard());return;}
  if(url.pathname==='/api/radio/control'&&req.method==='GET'){json(res,200,await radioControl.snapshot());return;}
- if(url.pathname==='/api/aprs/settings'&&req.method==='GET'){json(res,200,await aprsSettings.snapshot());return;}
+ if(url.pathname==='/api/aprs/settings'&&req.method==='GET'){json(res,200,{...await aprsSettings.snapshot(),locked:config.guard.enabled});return;}
  if(url.pathname==='/api/aprs/activity/start'&&req.method==='POST'){json(res,200,await aprsActivity.start());return;}
  if(url.pathname==='/api/aprs/activity'&&req.method==='GET'){await aprsActivity.init;json(res,200,{...aprsActivity.snapshot(url.searchParams.get('epoch')===epoch?url.searchParams.get('after'):null),epoch});return;}
- if(url.pathname==='/api/aprs/settings'&&req.method==='POST'){const data=await body(req);await radioPorts.fresh(5000);json(res,200,await aprsSettings.save(data));return;}
+ if(url.pathname==='/api/aprs/settings'&&req.method==='POST'){if(config.guard.enabled){json(res,403,{error:'Configurazione APRS bloccata da stationGuard'});return;}const data=await body(req);await radioPorts.fresh(5000);json(res,200,await aprsSettings.save(data));return;}
  if(url.pathname==='/api/radio/ports'&&req.method==='GET'){const state=await radioPorts.fresh(10000);json(res,200,{...portsSince(state,url.searchParams.get('epoch')===epoch?url.searchParams.get('after'):null),epoch});return;}
  const radioPortUpdate=url.pathname.match(/^\/api\/radio\/ports\/(\d+)$/);if(radioPortUpdate&&req.method==='POST'){json(res,200,await radioPorts.update(Number(radioPortUpdate[1]),await body(req)));return;}
  if(url.pathname==='/api/radio/control'&&req.method==='POST'){json(res,200,await radioControl.update(await body(req)));return;}

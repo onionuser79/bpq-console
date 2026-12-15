@@ -18,7 +18,8 @@ npm test
 
 ## Changes vs upstream
 
-Steps 1-2 are tested in `stability-speed.test.mjs`, step 3 in `stability-step3.test.mjs`.
+Steps 1-2 are tested in `stability-speed.test.mjs`, step 3 in `stability-step3.test.mjs`, step 4 in
+`station-guard.test.mjs`.
 
 Upstream merges: `9af3d52` (2026-12-10: HF forwarding, packet recovery, chat command queue)
 merged on 2026-12-14 as `4c954c9`.
@@ -74,3 +75,16 @@ merged on 2026-12-14 as `4c954c9`.
 - **State folder:** `sessions.json`, `message-fields.cache.json` and `logs/` go to
   `BPQ_CONSOLE_STATE_DIR` when set (default: the code folder). The upstream test that starts
   `server.mjs` from the code folder sets it, so a test run cannot prune live logins.
+
+### Step 4: forwarding history cache, station guard
+- **Forwarding history cache (`forwarding.mjs`):** after step 3 the remaining cost of a forwarding
+  poll was re-parsing every partner's sessions (~90 ms for 41 partners and ~200k log lines,
+  measured on a copy of the live logs). Parsed sessions are now cached per partner, keyed by line
+  count and last line (the logs are append-only), so only partners with new lines are parsed again.
+  The time-dependent status (`calling` / `connected` / `unknown` after 30 min) is still derived on
+  every request. `BPQMail.cfg` profiles are re-parsed only when the file changes. A warm snapshot
+  dropped from ~100 ms to ~1 ms on the same data.
+- **Station guard (`config.mjs`, `server.mjs`, `public/aprs.js`):** `"stationGuard": true` drops
+  `forwardingSchedules` and `manualForwardingRoutes`, forces `winlinkRadio.catControl` off and makes
+  APRS "Save and apply" return `403` (the page shows read-only). Ignored keys go to
+  `logs/console.log` and `/health?deep=1` (`guard`). See the README section "Station guard".
